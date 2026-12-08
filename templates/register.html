@@ -1,0 +1,145 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NETHELP - Register</title>
+</head>
+<body>
+    <main>
+        <h1>NETHELP</h1>
+        <p>OJT Service Request and Assistance Management System</p>
+
+        <h2>Create an Account</h2>
+
+        {% if error %}
+            <p style="color: red;">{{ error }}</p>
+        {% endif %}
+
+        {% if success %}
+            <p style="color: green;">{{ success }}</p>
+        {% endif %}
+
+        <form action="/register" method="POST" autocomplete="on">
+
+            <label for="full_name">Full Name</label>
+            <input
+                type="text"
+                id="full_name"
+                name="full_name"
+                placeholder="Enter your full name"
+                autocomplete="name"
+                required
+            >
+
+            <br><br>
+
+            <label for="school_id">School ID</label>
+            <input
+                type="text"
+                id="school_id"
+                name="school_id"
+                placeholder="Enter your School ID"
+                autocomplete="username"
+                required
+            >
+
+            <br><br>
+
+            <label for="email">Gmail Address</label>
+            <input
+                type="email"
+                id="email"
+                name="email"
+                placeholder="Enter your Gmail address"
+                autocomplete="email"
+                required
+            >
+
+            <br><br>
+
+            <label for="requested_role">Account Type</label>
+            <select id="requested_role" name="requested_role" required>
+                <option value="">Select Account Type</option>
+                <option value="student">Student</option>
+                <option value="instructor">Instructor</option>
+            </select>
+
+            <br><br>
+
+            <label for="password">Password</label>
+            <div>
+                <input
+                    type="password"
+                    id="password"
+                    name="password"
+                    placeholder="Create a password"
+                    autocomplete="new-password"
+                    required
+                >
+
+                <button type="button" id="togglePassword"
+                        aria-label="Show password">
+                    👁
+                </button>
+            </div>
+
+            <br><br>
+
+            <label for="confirm_password">Confirm Password</label>
+            <div>
+                <input
+                    type="password"
+                    id="confirm_password"
+                    name="confirm_password"
+                    placeholder="Confirm your password"
+                    autocomplete="new-password"
+                    required
+                >
+
+                <button type="button" id="toggleConfirmPassword"
+                        aria-label="Show confirm password">
+                    👁
+                </button>
+            </div>
+
+            <br><br>
+
+            <button type="submit">Register</button>
+        </form>
+
+        <p>Already have an account? <a href="/login">Login here</a></p>
+    </main>
+
+    <script>
+        // Show or hide the password
+        const passwordInput = document.getElementById("password");
+        const togglePassword = document.getElementById("togglePassword");
+
+        togglePassword.addEventListener("click", function () {
+            if (passwordInput.type === "password") {
+                passwordInput.type = "text";
+                togglePassword.setAttribute("aria-label", "Hide password");
+            } else {
+                passwordInput.type = "password";
+                togglePassword.setAttribute("aria-label", "Show password");
+            }
+        });
+
+        // Show or hide the confirm password
+        const confirmInput = document.getElementById("confirm_password");
+        const toggleConfirm = document.getElementById("toggleConfirmPassword");
+
+        toggleConfirm.addEventListener("click", function () {
+            if (confirmInput.type === "password") {
+                confirmInput.type = "text";
+                toggleConfirm.setAttribute("aria-label", "Hide confirm password");
+            } else {
+                confirmInput.type = "password";
+                toggleConfirm.setAttribute("aria-label", "Show confirm password");
+            }
+        });
+    </script>
+</body>
+</html>

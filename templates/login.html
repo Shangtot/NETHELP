@@ -1,0 +1,81 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NETHELP - Login</title>
+</head>
+<body>
+    <main>
+        <h1>NETHELP</h1>
+        <p>OJT Service Request and Assistance Management System</p>
+
+        <h2>Login to Your Account</h2>
+
+        {% if error %}
+            <p style="color: red;">{{ error }}</p>
+        {% endif %}
+
+        <form action="/login" method="POST" autocomplete="on">
+
+            <label for="school_id">School ID</label>
+            <input
+                type="text"
+                id="school_id"
+                name="school_id"
+                placeholder="Enter your School ID"
+                autocomplete="username"
+                required
+            >
+
+            <br><br>
+
+            <label for="password">Password</label>
+
+            <div>
+                <input
+                    type="password"
+                    id="password"
+                    name="password"
+                    placeholder="Enter your password"
+                    autocomplete="current-password"
+                    required
+                >
+
+                <button type="button" id="togglePassword"
+                        aria-label="Show password">
+                    👁
+                </button>
+            </div>
+
+            <br>
+
+            <button type="submit">Login</button>
+        </form>
+
+        <p><a href="/forgot-password">Forgot Password?</a></p>
+
+        <p>
+            Don't have an account?
+            <a href="/register">Register here</a>
+        </p>
+    </main>
+
+    <script>
+        // Show or hide the password
+        const passwordInput = document.getElementById("password");
+        const toggleButton = document.getElementById("togglePassword");
+
+        toggleButton.addEventListener("click", function () {
+            if (passwordInput.type === "password") {
+                passwordInput.type = "text";
+                toggleButton.setAttribute("aria-label", "Hide password");
+            } else {
+                passwordInput.type = "password";
+                toggleButton.setAttribute("aria-label", "Show password");
+            }
+        });
+    </script>
+</body>
+</html>

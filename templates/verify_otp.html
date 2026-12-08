@@ -1,0 +1,46 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NETHELP - Verify OTP</title>
+</head>
+<body>
+    <main>
+        <h1>NETHELP</h1>
+        <p>OJT Service Request and Assistance Management System</p>
+
+        <h2>Verify Your Email</h2>
+
+        <p>Enter the six-digit verification code sent to your Gmail.</p>
+
+        {% if error %}
+            <p style="color: red;">{{ error }}</p>
+        {% endif %}
+
+        <form action="/verify-otp" method="POST">
+
+            <label for="otp">Verification Code</label>
+            <input
+                type="text"
+                id="otp"
+                name="otp"
+                placeholder="Enter your 6-digit code"
+                inputmode="numeric"
+                pattern="[0-9]{6}"
+                maxlength="6"
+                autocomplete="one-time-code"
+                required
+            >
+
+            <br><br>
+
+            <button type="submit">Verify Code</button>
+        </form>
+
+        <p><a href="/forgot-password">Request another code</a></p>
+        <p><a href="/login">Back to Login</a></p>
+    </main>
+</body>
+</html>
