@@ -1,4 +1,3 @@
-{% from 'portal_components.html' import icon %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -12,7 +11,7 @@
     <main class="login-shell">
         <section class="login-visual" aria-label="NETHELP campus support">
             <a class="login-brand" href="{{ url_for('login') }}">
-                <span class="brand-icon">{{ icon('headset') }}</span>
+                <span class="brand-icon"><img class="nethelp-brand-image" src="{{ url_for('static', filename='img/nethelp-question-mark.svg') }}" alt=""></span>
                 <span><strong>NET<span>HELP</span></strong><small>Campus IT Assistance</small></span>
             </a>
             <div class="login-visual-copy">

@@ -248,7 +248,7 @@ dd {
 }
 
 .login-page .icon { width: 18px; height: 18px; flex: none; }
-.login-page .brand-icon .icon { width: 23px; height: 23px; }
+.nethelp-brand-image { display: block; width: 74%; height: auto; }
 
 .login-visual-copy {
     max-width: 650px;

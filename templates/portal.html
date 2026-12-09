@@ -15,7 +15,7 @@
     <aside class="portal-sidebar">
         {% set home = url_for('admin_dashboard') if portal_role == 'admin' else url_for('ojt_dashboard') if portal_role == 'ojt' else url_for('dashboard') %}
         <a class="portal-brand" href="{{ home }}">
-            <span class="brand-mark">{{ icon('headset') }}</span>
+            <span class="brand-mark"><img class="nethelp-brand-image" src="{{ url_for('static', filename='img/nethelp-question-mark.svg') }}" alt=""></span>
             <span><strong>NETHELP</strong><small>{{ {'requester': 'Request Portal', 'ojt': 'Support Workspace', 'admin': 'Administration'}[portal_role] }}</small></span>
         </a>
         <p class="sidebar-label">Menu</p>
