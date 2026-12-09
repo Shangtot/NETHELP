@@ -94,6 +94,7 @@ def login():
 
             # Save login information
             session.clear()
+            session.permanent = request.form.get("remember") == "1"
             session["user_id"] = user["user_id"]
             session["full_name"] = user["full_name"]
             session["role"] = user["role"]
@@ -872,6 +873,21 @@ def dashboard():
             )
             connection.commit()
 
+            new_request_id = cursor.lastrowid
+
+            cursor.execute(
+                """
+                INSERT INTO notifications (user_id, title, message)
+                VALUES (%s, %s, %s)
+                """,
+                (
+                    session["user_id"],
+                    "Request Submitted",
+                    f"REQ-{new_request_id}: Your {assistance_type} request was submitted and is now Pending."
+                )
+            )
+            connection.commit()
+
         cursor.execute(
             """
             SELECT
@@ -894,10 +910,9 @@ def dashboard():
 
         cursor.execute(
             """
-            SELECT notification_id, title, message, created_at
+            SELECT notification_id, title, message, is_read, created_at
             FROM notifications
             WHERE user_id = %s
-            AND is_read = FALSE
             ORDER BY created_at DESC
             """,
             (session["user_id"],)
@@ -905,26 +920,17 @@ def dashboard():
 
         notifications = cursor.fetchall()
 
-        if notifications:
-            notification_ids = [
-                notification["notification_id"]
-                for notification in notifications
-            ]
-            placeholders = ",".join(["%s"] * len(notification_ids))
-
-            cursor.execute(
-                f"UPDATE notifications SET is_read = TRUE WHERE notification_id IN ({placeholders})",
-                tuple(notification_ids)
-            )
-            connection.commit()
+        unread_count = sum(1 for notification in notifications if not notification["is_read"])
 
         return render_template(
             "dashboard.html",
             full_name=session.get("full_name", "User"),
             role=session.get("role", ""),
             notifications=notifications,
+            unread_notifications=unread_count,
             requests=student_requests,
-            success="Request submitted successfully." if request.method == "POST" else ""
+            success="Request submitted successfully." if request.method == "POST" else "",
+            submitted_request=student_requests[0] if request.method == "POST" and student_requests else None
         )
 
     except Exception as error:
@@ -933,6 +939,43 @@ def dashboard():
 
         print("Dashboard error:", error)
         return "Unable to load dashboard.", 500
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+@app.route("/notifications/read-all", methods=["POST"])
+def mark_notifications_read():
+
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor()
+        cursor.execute(
+            """
+            UPDATE notifications
+            SET is_read = TRUE
+            WHERE user_id = %s AND is_read = FALSE
+            """,
+            (session["user_id"],)
+        )
+        connection.commit()
+        return redirect(url_for("dashboard") + "#notifications")
+
+    except Exception as error:
+        if connection:
+            connection.rollback()
+        print("Mark notifications read error:", error)
+        return "Unable to update notifications.", 500
 
     finally:
         if cursor:
@@ -1038,6 +1081,7 @@ def ojt_dashboard():
                 u.school_id
             FROM requests r
             JOIN users u ON u.user_id = r.user_id
+            WHERE r.status = 'Pending' OR r.assigned_to = %s
             ORDER BY
                 CASE r.status
                     WHEN 'Pending' THEN 1
@@ -1047,15 +1091,46 @@ def ojt_dashboard():
                     ELSE 5
                 END,
                 r.created_at DESC
-            """
+            """,
+            (session["user_id"],)
         )
 
         requests_list = cursor.fetchall()
 
+        pending_requests = [item for item in requests_list if item["status"] == "Pending"]
+        assigned_requests = [
+            item for item in requests_list
+            if item["assigned_to"] == session["user_id"]
+            and item["status"] in ["Accepted", "In Progress"]
+        ]
+        request_history = sorted(
+            (
+                item for item in requests_list
+                if item["assigned_to"] == session["user_id"]
+                and item["status"] in ["Completed", "Cancelled"]
+            ),
+            key=lambda item: (
+                item["updated_at"] or item["created_at"] or datetime.min,
+                item["request_id"]
+            ),
+            reverse=True
+        )
+
+        waiting_count = len(pending_requests)
+        assigned_count = len(assigned_requests)
+        in_progress_count = sum(item["status"] == "In Progress" for item in assigned_requests)
+        completed_count = sum(item["status"] == "Completed" for item in request_history)
+
         return render_template(
             "ojt_dashboard.html",
             full_name=session.get("full_name", "OJT"),
-            requests=requests_list
+            pending_requests=pending_requests,
+            assigned_requests=assigned_requests,
+            request_history=request_history,
+            waiting_count=waiting_count,
+            assigned_count=assigned_count,
+            in_progress_count=in_progress_count,
+            completed_count=completed_count
         )
 
     except Exception as error:
@@ -1164,15 +1239,16 @@ def update_request_status(request_id, action):
         return "Access denied. OJT only.", 403
 
     allowed_actions = {
-        "accept": ("Pending", "Accepted"),
-        "progress": ("Accepted", "In Progress"),
-        "complete": ("In Progress", "Completed")
+        "accept": (("Pending",), "Accepted"),
+        "progress": (("Accepted",), "In Progress"),
+        "complete": (("In Progress",), "Completed"),
+        "cancel": (("Accepted", "In Progress"), "Cancelled")
     }
 
     if action not in allowed_actions:
         return "Invalid request action.", 400
 
-    current_status, new_status = allowed_actions[action]
+    allowed_statuses, new_status = allowed_actions[action]
 
     connection = None
     cursor = None
@@ -1195,7 +1271,8 @@ def update_request_status(request_id, action):
         if not student_request:
             return "Request not found.", 404
 
-        if student_request["status"] != current_status:
+        current_status = student_request["status"]
+        if current_status not in allowed_statuses:
             return "Request status no longer allows this action.", 400
 
         if action == "accept":
@@ -1239,7 +1316,8 @@ def update_request_status(request_id, action):
             (
                 student_request["user_id"],
                 "Request Update",
-                f"Your request #{request_id} is now {new_status}."
+                f"Your request #{request_id} was cancelled by the assigned OJT."
+                if action == "cancel" else f"Your request #{request_id} is now {new_status}."
             )
         )
 

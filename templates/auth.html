@@ -1,0 +1,32 @@
+{% from 'portal_components.html' import icon %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Account access{% endblock %} · NETHELP</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/nethelp-icon.svg') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="login-page">
+    <main class="login-shell">
+        <section class="login-visual" aria-label="NETHELP campus support">
+            <a class="login-brand" href="{{ url_for('login') }}">
+                <span class="brand-icon">{{ icon('headset') }}</span>
+                <span><strong>NET<span>HELP</span></strong><small>Campus IT Assistance</small></span>
+            </a>
+            <div class="login-visual-copy">
+                {% block visual_copy %}
+                    <p class="auth-visual-heading">Campus IT support</p>
+                    <p>Submit technical requests, track progress, and message your assigned support team.</p>
+                {% endblock %}
+            </div>
+            {% block visual_footer %}{% endblock %}
+        </section>
+        <section class="login-panel">
+            {% block card %}{% endblock %}
+        </section>
+    </main>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,53 @@
+{% from 'portal_components.html' import icon, initials, nav_link %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Dashboard{% endblock %} · NETHELP</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/nethelp-icon.svg') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+    <script src="{{ url_for('static', filename='js/portal.js') }}" defer></script>
+</head>
+<body class="portal portal-{{ portal_role }}">
+    <a class="skip-link" href="#portal-main">Skip to content</a>
+    <aside class="portal-sidebar">
+        {% set home = url_for('admin_dashboard') if portal_role == 'admin' else url_for('ojt_dashboard') if portal_role == 'ojt' else url_for('dashboard') %}
+        <a class="portal-brand" href="{{ home }}">
+            <span class="brand-mark">{{ icon('headset') }}</span>
+            <span><strong>NETHELP</strong><small>{{ {'requester': 'Request Portal', 'ojt': 'Support Workspace', 'admin': 'Administration'}[portal_role] }}</small></span>
+        </a>
+        <p class="sidebar-label">Menu</p>
+        <nav class="portal-nav" aria-label="Main navigation">
+            {% if portal_role == 'requester' %}
+                {{ nav_link('Dashboard', 'dashboard', home ~ '#dashboard', 'dashboard', active, switchable=switchable) }}
+                {{ nav_link('Submit Request', 'submit', home ~ '#submit-request', 'submit-request', active, switchable=switchable) }}
+                {{ nav_link('My Requests', 'list', home ~ '#my-requests', 'my-requests', active, switchable=switchable) }}
+                {{ nav_link('Notifications', 'bell', home ~ '#notifications', 'notifications', active, unread_notifications|default(none), switchable) }}
+            {% elif portal_role == 'ojt' %}
+                {{ nav_link('Dashboard', 'dashboard', home ~ '#dashboard', 'dashboard', active, switchable=switchable) }}
+                {{ nav_link('Pending Requests', 'clock', home ~ '#pending', 'pending', active, waiting_count|default(none), switchable) }}
+                {{ nav_link('My Assigned Requests', 'list', home ~ '#assigned', 'assigned', active, assigned_count|default(none), switchable) }}
+                {{ nav_link('Request History', 'history', home ~ '#history', 'history', active, switchable=switchable) }}
+            {% else %}
+                {{ nav_link('Dashboard', 'dashboard', home, 'dashboard', active) }}
+                {{ nav_link('Pending Registrations', 'clock', url_for('admin_pending_accounts'), 'pending', active, pending_count|default(none)) }}
+                {{ nav_link('Approved Accounts', 'check', url_for('admin_approved_accounts'), 'approved', active) }}
+                {{ nav_link('Rejected Accounts', 'close', url_for('admin_rejected_accounts'), 'rejected', active) }}
+            {% endif %}
+        </nav>
+        {% set account_name = full_name|default(session.get('full_name') or 'NETHELP', true) %}
+        <div class="sidebar-account">
+            <div class="account-profile">
+                <span class="avatar" aria-hidden="true">{{ initials(account_name) }}</span>
+                <span><strong>{{ account_name }}</strong><small>{{ {'requester': 'Requester', 'ojt': 'OJT Support', 'admin': 'Administrator'}[portal_role] }}</small></span>
+            </div>
+            <a class="logout-link" href="{{ url_for('logout') }}">{{ icon('logout') }} Logout</a>
+        </div>
+    </aside>
+    <main id="portal-main" class="portal-main" tabindex="-1" {% if switchable %}data-default-view="{{ active }}"{% endif %}>
+        {% block content %}{% endblock %}
+    </main>
+</body>
+</html>

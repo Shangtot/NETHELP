@@ -1,0 +1,8 @@
+<div class="recovery-steps" aria-label="Password recovery steps">
+    {% for label in ['Identity', 'Verify', 'Reset'] %}
+        {% if not loop.first %}<div class="recovery-line{% if loop.index <= recovery_step %} complete{% endif %}" aria-hidden="true"></div>{% endif %}
+        <div class="recovery-step{% if loop.index < recovery_step %} complete{% elif loop.index == recovery_step %} active{% endif %}" {% if loop.index == recovery_step %}aria-current="step"{% endif %}>
+            <span aria-hidden="true">{{ '✓' if loop.index < recovery_step else loop.index }}</span><small>{{ label }}</small>
+        </div>
+    {% endfor %}
+</div>

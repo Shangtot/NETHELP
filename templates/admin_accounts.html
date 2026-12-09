@@ -1,106 +1,20 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NETHELP - {{ page_title }}</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
-</head>
-<body class="dashboard-page admin-page">
-    <header>
-        <h1>NETHELP</h1>
-        <p>ADMIN PORTAL</p>
+{% extends 'portal.html' %}
+{% from 'portal_components.html' import empty_state %}
+{% from 'admin_components.html' import accounts_table %}
+{% set portal_role = 'admin' %}
+{% set active = active_view %}
+{% set switchable = false %}
+{% block title %}{{ page_title }}{% endblock %}
 
-        <nav class="dashboard-nav" aria-label="Administrator navigation">
-            <a href="{{ url_for('admin_dashboard') }}"><span>▦</span> Dashboard</a>
-            <a class="{% if active_view == 'pending' %}active{% endif %}" href="{{ url_for('admin_pending_accounts') }}"><span>◷</span> Pending registrations</a>
-            <a class="{% if active_view == 'approved' %}active{% endif %}" href="{{ url_for('admin_approved_accounts') }}"><span>♙</span> Approved Accounts</a>
-            <a class="{% if active_view == 'rejected' %}active{% endif %}" href="{{ url_for('admin_rejected_accounts') }}"><span>×</span> Rejected Accounts</a>
-        </nav>
-
-        <div class="admin-preview-user">
-            <small>PREVIEW ROLE</small>
-            <strong>Administrator</strong>
-        </div>
-
-        <a class="dashboard-logout" href="{{ url_for('logout') }}">↗ Logout</a>
-    </header>
-
-    <main>
-        <div class="dashboard-topbar admin-topbar">
-            <h2>{{ page_title }}</h2>
-            <div class="dashboard-tools">
-                <label class="dashboard-search"><span aria-hidden="true">⌕</span><input type="search" placeholder="Search" aria-label="Search accounts"></label>
-                <button class="dashboard-icon-button" type="button" aria-label="Notifications">●</button>
-                <span class="dashboard-avatar" aria-label="Administrator menu">{{ session.get('full_name', 'Admin')[:1]|upper }}</span>
-            </div>
-        </div>
-
-        <section class="admin-table-card accounts-list-card">
-            <div class="dashboard-section-heading">
-                <div>
-                    <h2>{{ page_title }}</h2>
-                    {% if active_view == 'pending' %}
-                        <p>Review identity details and assign the appropriate role.</p>
-                    {% elif active_view == 'approved' %}
-                        <p>People with active access to NETHELP.</p>
-                    {% else %}
-                        <p>Registration requests that were not approved.</p>
-                    {% endif %}
-                </div>
-                {% if active_view == 'pending' %}<span class="account-count-badge">{{ users|length }} awaiting review</span>{% endif %}
-            </div>
-
-            {% if users %}
-                <div class="table-wrap">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>Account</th>
-                                <th>School ID</th>
-                                <th>{% if active_view == 'approved' %}Assigned role{% else %}Requested role{% endif %}</th>
-                                <th>{% if active_view == 'pending' %}Submitted{% else %}Reviewed{% endif %}</th>
-                                {% if active_view == 'pending' %}<th>Action</th>{% endif %}
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for user in users %}
-                            <tr>
-                                <td>
-                                    <strong>{{ user.full_name }}</strong>
-                                    <small>{{ user.email }}</small>
-                                    {% if active_view == 'pending' %}
-                                    <form id="review-{{ user.user_id }}" action="{{ url_for('review_account', user_id=user.user_id) }}" method="POST"></form>
-                                    {% endif %}
-                                </td>
-                                <td>{{ user.school_id }}</td>
-                                <td><span class="role-pill">{{ user.role or user.requested_role }}</span></td>
-                                <td>{{ user.created_at or user.approved_at }}</td>
-                                {% if active_view == 'pending' %}
-                                <td>
-                                    <select name="assigned_role" form="review-{{ user.user_id }}" aria-label="Assign role">
-                                        <option value="student" {% if user.requested_role == 'student' %}selected{% endif %}>Student</option>
-                                        <option value="instructor" {% if user.requested_role == 'instructor' %}selected{% endif %}>Instructor</option>
-                                        <option value="ojt">OJT</option>
-                                    </select>
-                                    <button class="icon-action approve-action" type="submit" form="review-{{ user.user_id }}" name="action" value="approve" aria-label="Approve {{ user.full_name }}">✓</button>
-                                    <button class="icon-action reject-action" type="submit" form="review-{{ user.user_id }}" name="action" value="reject" onclick="return confirm('Reject this account?');" aria-label="Reject {{ user.full_name }}">×</button>
-                                </td>
-                                {% endif %}
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-            {% else %}
-                <div class="empty-state">
-                    <span>{% if active_view == 'rejected' %}×{% else %}✓{% endif %}</span>
-                    <strong>{{ empty_title }}</strong>
-                    <p>{{ empty_message }}</p>
-                </div>
-            {% endif %}
-        </section>
-    </main>
-</body>
-</html>
+{% block content %}
+<div class="portal-topbar"><div><h1>{{ page_title }}</h1><p data-current-date></p></div></div>
+<section class="panel">
+    <div class="panel-heading">
+        <h2>{{ {'pending': 'Registration queue', 'approved': 'Account directory', 'rejected': 'Rejected registrations'}[active_view] }}</h2>
+        <span class="account-total">{{ users|length }} {{ 'account' if users|length == 1 else 'accounts' }}</span>
+    </div>
+    {% if users %}{{ accounts_table(users, active_view) }}
+    {% else %}{{ empty_state(empty_title, empty_message, 'user') }}
+    {% endif %}
+</section>
+{% endblock %}

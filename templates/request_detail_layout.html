@@ -1,0 +1,91 @@
+{% extends 'portal.html' %}
+{% from 'portal_components.html' import icon, status_pill, empty_state, date_label %}
+{% block title %}Request #{{ request.request_id }}{% endblock %}
+{% block content %}
+<a class="text-link" href="{{ back_url }}">{{ icon('back') }} Back to {{ back_label }}</a>
+{% set is_ojt = portal_role == 'ojt' %}
+<div class="portal-topbar detail-heading">
+    <div>
+        <div class="detail-title"><h1>Request #{{ request.request_id }}</h1>{{ status_pill(request.status) }}</div>
+        <p>{{ request.assistance_type }} · Submitted {{ date_label(request.created_at) }}</p>
+    </div>
+    {% block request_action %}{% endblock %}
+</div>
+
+<div class="detail-grid">
+    <div class="stack">
+        <section class="panel">
+            <div class="panel-heading"><h2>Request information</h2></div>
+            <dl class="detail-fields">
+                <div><dt>Requester</dt><dd>{{ request.student_name }}</dd></div>
+                <div><dt>School ID</dt><dd>{{ request.school_id }}</dd></div>
+                <div><dt>Location</dt><dd>{{ request.building }}, {{ request.floor }}, {{ request.room }}</dd></div>
+                <div><dt>Last updated</dt><dd>{{ date_label(request.updated_at) }}</dd></div>
+                <div class="full-field"><dt>Problem description</dt><dd>{{ request.description }}</dd></div>
+            </dl>
+        </section>
+
+        <section class="panel">
+            <div class="panel-heading"><h2>Conversation</h2></div>
+            {% if comments %}
+                <div class="conversation-thread">
+                    {% for comment in comments %}
+                        {% set from_support = comment.role == 'ojt' %}
+                        <article class="conversation-message{% if from_support == is_ojt %} from-self{% endif %}">
+                            <div class="message-meta"><strong>{{ comment.full_name }}</strong>{% if from_support %}<span>OJT Support</span>{% endif %}{{ date_label(comment.created_at, '%b %d, %Y · %I:%M %p') }}</div>
+                            <p>{{ comment.comment_text }}</p>
+                        </article>
+                    {% endfor %}
+                </div>
+            {% else %}
+                {{ empty_state('No messages yet', '', 'message') }}
+            {% endif %}
+            {% if comment_url %}
+                <form class="conversation-form" method="post" action="{{ comment_url }}">
+                    <label class="field-label" for="comment-text">Your message</label>
+                    <textarea id="comment-text" name="comment_text" rows="2" placeholder="Write a message" required></textarea>
+                    <button class="button" type="submit">Send message {{ icon('arrow') }}</button>
+                </form>
+            {% endif %}
+        </section>
+    </div>
+
+    <aside class="stack" aria-label="Request status">
+        <section class="panel">
+            <div class="panel-heading"><h2>Assigned support</h2></div>
+            <div class="detail-aside-content">
+                {% if is_ojt and request.assigned_to == session.get('user_id') %}
+                    <p>{{ full_name }} · OJT Support</p>
+                {% elif is_ojt and request.assigned_to %}
+                    <p>Assigned to another OJT</p>
+                {% else %}
+                    <p>{{ request.ojt_name|default(none) or 'Awaiting assignment' }}</p>
+                {% endif %}
+            </div>
+        </section>
+        <section class="panel">
+            <div class="panel-heading"><h2>Request progress</h2></div>
+            <div class="detail-aside-content">
+                {% set steps = [
+                    ('Submitted', ['Pending', 'Accepted', 'In Progress', 'Completed', 'Cancelled']),
+                    ('Accepted by support', ['Accepted', 'In Progress', 'Completed']),
+                    ('In progress', ['In Progress', 'Completed']),
+                    ('Completed', ['Completed'])
+                ] %}
+                <ol class="progress-steps">
+                    {% for label, reached_statuses in steps %}
+                        {% set accepted_before_cancellation = request.status == 'Cancelled' and request.assigned_to and loop.index == 2 %}
+                        {% if request.status != 'Cancelled' or loop.first or accepted_before_cancellation %}
+                            {% set reached = request.status in reached_statuses or accepted_before_cancellation %}
+                            <li {% if reached %}class="is-reached"{% endif %}>
+                                <span aria-label="{{ 'Reached' if reached else 'Not reached' }}" role="img">{{ icon('check' if reached else 'clock') }}</span>{{ label }}
+                            </li>
+                        {% endif %}
+                    {% endfor %}
+                    {% if request.status == 'Cancelled' %}<li>{{ icon('close') }} Cancelled</li>{% endif %}
+                </ol>
+            </div>
+        </section>
+    </aside>
+</div>
+{% endblock %}

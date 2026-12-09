@@ -1,56 +1,85 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NETHELP - OJT Dashboard</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
-</head>
-<body class="dashboard-page">
-    <header>
-        <h1>NETHELP</h1>
-        <p>OJT Dashboard - Welcome, {{ full_name }}</p>
-        <a href="{{ url_for('logout') }}">Logout</a>
-    </header>
+{% extends 'portal.html' %}
+{% from 'portal_components.html' import icon, metric, status_pill, empty_state, date_label %}
+{% set portal_role = 'ojt' %}
+{% set active = 'dashboard' %}
+{% set switchable = true %}
+{% block title %}Support dashboard{% endblock %}
 
-    <main>
-        <h2>Student Assistance Requests</h2>
+{% macro queue_rows(items, actions=false, history=false) %}
+    {% for item in items %}
+        <article class="queue-row" data-filter-row data-status="{{ item.status }}" data-search="REQ-{{ item.request_id }} {{ item.assistance_type }} {{ item.student_name }} {{ item.building }} {{ item.floor }} {{ item.room }} {{ item.status }}">
+            <div>
+                <strong>{{ item.assistance_type }}</strong>
+                <small>REQ-{{ item.request_id }} · {{ item.student_name }}{% if history %} · Closed {{ date_label(item.updated_at, '%b %d, %Y · %I:%M %p') }}{% else %} · {{ date_label(item.created_at) }}{% endif %}</small>
+                <small>{{ item.building }}, {{ item.floor }}, {{ item.room }}</small>
+                {% if actions %}{{ status_pill(item.status) }}{% endif %}
+            </div>
+            <div class="inline-actions">
+                <a class="button button-secondary" href="{{ url_for('ojt_request_detail', request_id=item.request_id) }}">View details</a>
+                {% if actions and item.status == 'Pending' %}
+                    <form method="post" action="{{ url_for('update_request_status', request_id=item.request_id, action='accept') }}"><button class="button" type="submit">Accept request</button></form>
+                {% endif %}
+            </div>
+        </article>
+    {% else %}
+        {{ empty_state('No completed or cancelled requests yet' if history else 'No requests in this queue', '', 'check') }}
+    {% endfor %}
+{% endmacro %}
 
-        {% if requests %}
-            <table border="1" cellpadding="8">
-                <thead>
-                    <tr>
-                        <th>Request ID</th>
-                        <th>Student</th>
-                        <th>School ID</th>
-                        <th>Assistance</th>
-                        <th>Location</th>
-                        <th>Status</th>
-                        <th>Submitted</th>
-                        <th>Details</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for item in requests %}
-                    <tr>
-                        <td>{{ item.request_id }}</td>
-                        <td>{{ item.student_name }}</td>
-                        <td>{{ item.school_id }}</td>
-                        <td>{{ item.assistance_type }}</td>
-                        <td>{{ item.building }}, Floor {{ item.floor }}, Room {{ item.room }}</td>
-                        <td>{{ item.status }}</td>
-                        <td>{{ item.created_at }}</td>
-                        <td>
-                            <a href="{{ url_for('ojt_request_detail', request_id=item.request_id) }}">View</a>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        {% else %}
-            <p>No submitted requests found.</p>
-        {% endif %}
-    </main>
-</body>
-</html>
+{% block content %}
+<div class="portal-topbar"><div><h1 data-view-title>Support Dashboard</h1><p data-current-date></p></div></div>
+<div class="workspace-view" id="dashboard" data-view="dashboard" data-title="Support Dashboard">
+    <section class="operations-banner">
+        <div>
+            <h2>Good day, {{ full_name.split()|first|default('there') }}.</h2>
+            <p>{% if waiting_count == 1 %}1 request is waiting for support.{% else %}{{ waiting_count }} requests are waiting for support.{% endif %}</p>
+        </div>
+        <a class="button button-inverted" href="#pending">Open pending queue {{ icon('arrow') }}</a>
+    </section>
+    <section class="metrics-grid" aria-label="Support workload">
+        {{ metric('Waiting', waiting_count, 'clock', 'yellow') }}
+        {{ metric('My assigned', assigned_count, 'user', 'accent') }}
+        {{ metric('In progress', in_progress_count, 'progress', 'accent') }}
+        {{ metric('Completed', completed_count, 'check', 'yellow') }}
+    </section>
+    <div class="ojt-overview-grid">
+        <section class="panel">
+            <div class="panel-heading"><h2>Pending queue</h2><a class="text-link" href="#pending">View queue {{ icon('arrow') }}</a></div>
+            {{ queue_rows(pending_requests[:3]) }}
+        </section>
+        <section class="panel">
+            <div class="panel-heading"><h2>My active workload</h2><a class="text-link" href="#assigned">Open list {{ icon('arrow') }}</a></div>
+            <dl class="workload-list">
+                <div><dt>Accepted</dt><dd>{{ assigned_count - in_progress_count }}</dd></div>
+                <div><dt>In progress</dt><dd>{{ in_progress_count }}</dd></div>
+            </dl>
+        </section>
+    </div>
+</div>
+
+{% for key, heading, items, placeholder, panel_title in [
+    ('pending', 'Pending Requests', pending_requests, 'Search pending requests', 'Waiting for support'),
+    ('assigned', 'My Assigned Requests', assigned_requests, 'Search assigned requests', 'Active assignments'),
+    ('history', 'Request History', request_history, 'Search request history', 'Completed and cancelled requests')
+] %}
+    <section class="panel" id="{{ key }}" data-view="{{ key }}" data-title="{{ heading }}" {% if items %}data-filter-list{% endif %}>
+        <div class="panel-heading">
+            <h2>{{ panel_title }}</h2>
+            {% if items %}
+                <div class="filter-tools">
+                    <label class="search-field">{{ icon('search') }}<input type="search" placeholder="{{ placeholder }}" aria-label="{{ placeholder }}"></label>
+                    {% if key == 'history' %}
+                        <select aria-label="Filter request history by status" data-status-filter>
+                            <option value="">All statuses</option>
+                            <option>Cancelled</option>
+                            <option>Completed</option>
+                        </select>
+                    {% endif %}
+                </div>
+            {% endif %}
+        </div>
+        {{ queue_rows(items, true, history=key == 'history') }}
+        <div data-no-matches hidden>{{ empty_state('No matching requests', 'Try a different search.', 'search') }}</div>
+    </section>
+{% endfor %}
+{% endblock %}

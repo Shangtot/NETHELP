@@ -1,46 +1,17 @@
-
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NETHELP - Verify OTP</title>
-</head>
-<body>
-    <main>
-        <h1>NETHELP</h1>
-        <p>OJT Service Request and Assistance Management System</p>
-
-        <h2>Verify Your Email</h2>
-
-        <p>Enter the six-digit verification code sent to your Gmail.</p>
-
-        {% if error %}
-            <p style="color: red;">{{ error }}</p>
-        {% endif %}
-
-        <form action="/verify-otp" method="POST">
-
-            <label for="otp">Verification Code</label>
-            <input
-                type="text"
-                id="otp"
-                name="otp"
-                placeholder="Enter your 6-digit code"
-                inputmode="numeric"
-                pattern="[0-9]{6}"
-                maxlength="6"
-                autocomplete="one-time-code"
-                required
-            >
-
-            <br><br>
-
-            <button type="submit">Verify Code</button>
-        </form>
-
-        <p><a href="/forgot-password">Request another code</a></p>
-        <p><a href="/login">Back to Login</a></p>
-    </main>
-</body>
-</html>
+{% extends 'auth.html' %}
+{% block title %}Verify OTP{% endblock %}
+{% block card %}
+<div class="login-card recovery-card">
+    {% set recovery_step = 2 %}
+    {% include 'recovery_steps.html' %}
+    <div class="login-heading recovery-heading"><span>PASSWORD RECOVERY</span><h1>Verify your identity</h1><p>Enter the six-digit code sent to your registered email address.</p></div>
+    {% if error %}<p class="notice error-message" role="alert">{{ error }}</p>{% endif %}
+    <form action="{{ url_for('verify_otp') }}" method="POST">
+        <label for="otp">Verification code</label>
+        <input class="otp-code" id="otp" name="otp" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+        <button class="login-submit recovery-submit" type="submit">Verify code</button>
+    </form>
+    <p class="recovery-resend">Didn't receive the code? <a href="{{ url_for('forgot_password') }}">Request again</a></p>
+    <a class="recovery-back" href="{{ url_for('forgot_password') }}">‹ Back</a>
+</div>
+{% endblock %}

@@ -1,154 +1,31 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NETHELP - Request Details</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
-</head>
-<body class="dashboard-page request-detail-page">
-    <header>
-        <h1>NETHELP</h1>
-        <p>SUPPORT PORTAL</p>
+{% extends 'request_detail_layout.html' %}
+{% from 'portal_components.html' import icon %}
+{% set portal_role = 'ojt' %}
+{% set active = 'pending' if request.status == 'Pending' else 'history' if request.status in ['Cancelled', 'Completed'] else 'assigned' %}
+{% set switchable = false %}
+{% set back_url = url_for('ojt_dashboard') ~ '#' ~ active %}
+{% set back_label = {'pending': 'pending requests', 'history': 'request history', 'assigned': 'assigned requests'}[active] %}
+{% set is_assigned = request.assigned_to == session.get('user_id') %}
+{% set comment_url = url_for('add_ojt_comment', request_id=request.request_id) if is_assigned else none %}
 
-        <nav class="dashboard-nav" aria-label="OJT navigation">
-            <a href="{{ url_for('ojt_dashboard') }}"><span>▦</span> Dashboard</a>
-            <a href="{{ url_for('ojt_dashboard') }}"><span>●</span> Pending requests</a>
-            <a class="active" href="{{ url_for('ojt_request_detail', request_id=request.request_id) }}"><span>W</span> Request details</a>
-        </nav>
-
-        <a class="dashboard-logout" href="{{ url_for('logout') }}">↗ Logout</a>
-    </header>
-
-    <main>
-        <div class="dashboard-topbar detail-topbar">
-            <h2>Request information</h2>
-            <div class="dashboard-tools">
-                <label class="dashboard-search">
-                    <span aria-hidden="true">⌕</span>
-                    <input type="search" placeholder="Search" aria-label="Search">
-                </label>
-                <button class="dashboard-icon-button" type="button" aria-label="Notifications">●</button>
-                <span class="dashboard-avatar" aria-label="User menu">{{ session.get('full_name', 'OJT')[:1]|upper }}</span>
-            </div>
+{% block request_action %}
+    {% if request.status == 'Pending' %}
+        {% set next_action, label = 'accept', 'Accept request' %}
+    {% elif is_assigned and request.status == 'Accepted' %}
+        {% set next_action, label = 'progress', 'Mark in progress' %}
+    {% elif is_assigned and request.status == 'In Progress' %}
+        {% set next_action, label = 'complete', 'Mark as completed' %}
+    {% endif %}
+    {% if next_action %}
+        <div class="inline-actions">
+            {% if is_assigned and request.status in ['Accepted', 'In Progress'] %}
+                <form method="post" action="{{ url_for('update_request_status', request_id=request.request_id, action='cancel') }}" onsubmit="return confirm('Cancel this request?');">
+                    <button class="button button-secondary" type="submit">Cancel request</button>
+                </form>
+            {% endif %}
+            <form method="post" action="{{ url_for('update_request_status', request_id=request.request_id, action=next_action) }}">
+                <button class="button" type="submit">{{ label }} {{ icon('arrow') }}</button>
+            </form>
         </div>
-
-        <div class="detail-layout">
-            <div class="detail-main-column">
-                <section class="detail-card request-information-card">
-                    <div class="detail-card-heading">
-                        <div>
-                            <h2>Request information</h2>
-                            <p>Full details provided by the requester</p>
-                        </div>
-                    </div>
-
-                    <dl class="request-info-grid">
-                        <div>
-                            <dt>Assistance type</dt>
-                            <dd>{{ request.assistance_type }}</dd>
-                        </div>
-                        <div>
-                            <dt>Location</dt>
-                            <dd>{{ request.building }}, Floor {{ request.floor }}, Room {{ request.room }}</dd>
-                        </div>
-                        <div class="request-description-full">
-                            <dt>Problem description</dt>
-                            <dd>{{ request.description }}</dd>
-                        </div>
-                    </dl>
-                </section>
-
-                <section class="detail-card conversation-card">
-                    <div class="detail-card-heading">
-                        <div>
-                            <h2>Conversation</h2>
-                            <p>Messages between the requester and assigned OJT</p>
-                        </div>
-                        <span class="support-active">● Support is active</span>
-                    </div>
-
-                    <div class="conversation-thread">
-                        {% if comments %}
-                            {% for comment in comments %}
-                                <article class="conversation-message {% if comment.role == 'ojt' %}message-ojt{% else %}message-student{% endif %}">
-                                    {% if comment.role != 'ojt' %}
-                                        <span class="message-avatar">{{ comment.full_name[:1]|upper }}</span>
-                                    {% endif %}
-                                    <div>
-                                        <div class="message-meta">
-                                            <strong>{{ comment.full_name }}</strong>
-                                            {% if comment.role == 'ojt' %}<small>OJT Support</small>{% endif %}
-                                            <time>{{ comment.created_at }}</time>
-                                        </div>
-                                        <p>{{ comment.comment_text }}</p>
-                                    </div>
-                                </article>
-                            {% endfor %}
-                        {% else %}
-                            <p class="conversation-empty">No messages yet.</p>
-                        {% endif %}
-                    </div>
-
-                    {% if request.assigned_to == session.get('user_id') %}
-                        <form class="conversation-form" method="POST" action="{{ url_for('add_ojt_comment', request_id=request.request_id) }}">
-                            <textarea name="comment_text" rows="2" placeholder="Type your message..." required></textarea>
-                            <button type="submit" aria-label="Send reply">➤</button>
-                        </form>
-                    {% endif %}
-                </section>
-            </div>
-
-            <aside class="detail-side-column">
-                <section class="detail-card assignment-card">
-                    <h2>Assignment</h2>
-                    <div class="assignment-user">
-                        <span class="assignment-avatar">{{ session.get('full_name', 'OJT')[:1]|upper }}</span>
-                        <div>
-                            <strong>{{ session.get('full_name', 'OJT') }}</strong>
-                            <small>OJT Support · Online</small>
-                        </div>
-                    </div>
-                </section>
-
-                <section class="detail-card progress-card">
-                    <h2>Request progress</h2>
-                    <ol class="progress-list">
-                        <li class="{% if request.status in ['Pending','Accepted','In Progress','Completed'] %}is-current{% endif %}">
-                            <span>✓</span>
-                            <div><strong>Request submitted</strong><small>{{ request.created_at }}</small></div>
-                        </li>
-                        <li class="{% if request.status in ['Accepted','In Progress','Completed'] %}is-current{% endif %}">
-                            <span>✓</span>
-                            <div><strong>Accepted by support</strong><small>{{ 'Assigned to OJT' if request.assigned_to else 'Waiting for support' }}</small></div>
-                        </li>
-                        <li class="{% if request.status in ['In Progress','Completed'] %}is-current{% endif %}">
-                            <span>✓</span>
-                            <div><strong>Work in progress</strong><small>{{ 'Support is working' if request.status in ['In Progress','Completed'] else 'Waiting' }}</small></div>
-                        </li>
-                        <li class="{% if request.status == 'Completed' %}is-current{% endif %}">
-                            <span>✓</span>
-                            <div><strong>Completed</strong><small>{{ request.updated_at if request.status == 'Completed' else 'Not yet' }}</small></div>
-                        </li>
-                    </ol>
-
-                    {% if request.status == 'Pending' %}
-                        <form method="POST" action="{{ url_for('update_request_status', request_id=request.request_id, action='accept') }}">
-                            <button class="detail-action-button" type="submit">Accept Request</button>
-                        </form>
-                    {% elif request.status == 'Accepted' and request.assigned_to == session.get('user_id') %}
-                        <form method="POST" action="{{ url_for('update_request_status', request_id=request.request_id, action='progress') }}">
-                            <button class="detail-action-button" type="submit">Mark In Progress</button>
-                        </form>
-                    {% elif request.status == 'In Progress' and request.assigned_to == session.get('user_id') %}
-                        <form method="POST" action="{{ url_for('update_request_status', request_id=request.request_id, action='complete') }}">
-                            <button class="detail-action-button" type="submit">Mark Completed</button>
-                        </form>
-                    {% endif %}
-                </section>
-            </aside>
-        </div>
-    </main>
-</body>
-</html>
+    {% endif %}
+{% endblock %}
