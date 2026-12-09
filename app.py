@@ -16,7 +16,7 @@ load_dotenv()
 app = Flask(__name__)
 
 # Protect user login sessions
-app.secret_key = os.getenv("SECRET_KEY")
+app.secret_key = os.getenv("SECRET_KEY") or secrets.token_hex(32)
 
 
 # Home page
@@ -25,12 +25,14 @@ def home():
     return redirect(url_for("login"))
 
 
+
 # Login page
 @app.route("/login", methods=["GET", "POST"])
 def login():
 
     if request.method == "POST":
 
+        # Get the login information
         school_id = request.form.get("school_id", "").strip()
         password = request.form.get("password", "")
 
@@ -42,43 +44,68 @@ def login():
             cursor = connection.cursor(dictionary=True)
 
             # Find the account using its School ID
-            sql = """
+            cursor.execute(
+                """
                 SELECT *
                 FROM users
                 WHERE school_id = %s
-            """
+                """,
+                (school_id,)
+            )
 
-            cursor.execute(sql, (school_id,))
             user = cursor.fetchone()
 
-            # Check if the account exists and the password is correct
-            if user and check_password_hash(
+            # Check if the account exists and password is correct
+            if not user or not check_password_hash(
                 user["password_hash"], password
             ):
+                return render_template(
+                    "login.html",
+                    error="Invalid School ID or password."
+                )
 
-                # Check account approval and email verification
-                if (
-                    user["account_status"] != "Approved"
-                    or not user["email_verified"]
-                    or not user["role"]
-                ):
-                    return render_template(
-                        "login.html",
-                        error="Your account is not yet approved or verified."
-                    )
+            # Check if Gmail is verified
+            if not user["email_verified"]:
+                return render_template(
+                    "login.html",
+                    error="Please verify your Gmail address first."
+                )
 
-                # Save account information in the login session
-                session.clear()
-                session["user_id"] = user["user_id"]
-                session["full_name"] = user["full_name"]
-                session["role"] = user["role"]
+            # Check administrator approval
+            if user["account_status"] == "Pending":
+                return render_template(
+                    "login.html",
+                    error="Your account is still waiting for administrator approval."
+                )
 
-                return redirect(url_for("dashboard"))
+            # Check if the account was rejected
+            if user["account_status"] == "Rejected":
+                return render_template(
+                    "login.html",
+                    error="Your account registration was rejected. Please contact the administrator."
+                )
 
-            return render_template(
-                "login.html",
-                error="Invalid School ID or password."
-            )
+            # Check if the account has an assigned role
+            if not user["role"]:
+                return render_template(
+                    "login.html",
+                    error="Your account has not yet been assigned a role."
+                )
+
+            # Save login information
+            session.clear()
+            session["user_id"] = user["user_id"]
+            session["full_name"] = user["full_name"]
+            session["role"] = user["role"]
+
+            # Redirect based on account role
+            if user["role"] == "admin":
+                return redirect(url_for("admin_dashboard"))
+
+            if user["role"] == "ojt":
+                return redirect(url_for("ojt_dashboard"))
+
+            return redirect(url_for("dashboard"))
 
         except Exception as error:
             print("Login error:", error)
@@ -95,7 +122,10 @@ def login():
             if connection and connection.is_connected():
                 connection.close()
 
-    return render_template("login.html")
+    return render_template(
+        "login.html",
+        success=request.args.get("success", "")
+    )
 
 
 # Registration page
@@ -153,7 +183,8 @@ def register():
             # Securely hash the password
             password_hash = generate_password_hash(password)
 
-            # Save the account as pending approval
+            # Create the account pending administrator approval.
+            # Email verification is not required for this local workflow.
             sql = """
                 INSERT INTO users (
                     full_name,
@@ -165,7 +196,7 @@ def register():
                     email_verified,
                     account_status
                 )
-                VALUES (%s, %s, %s, %s, %s, NULL, FALSE, 'Pending')
+                VALUES (%s, %s, %s, %s, %s, NULL, TRUE, 'Pending')
             """
 
             cursor.execute(
@@ -179,12 +210,14 @@ def register():
                 )
             )
 
+            # Save the pending account
             connection.commit()
 
-            return render_template(
-                "register.html",
-                success="Registration successful! Your requested role is waiting for administrator approval."
-            )
+            # Send the user back to login with the approval status.
+            return redirect(url_for(
+                "login",
+                success="Registration submitted successfully. Your account is waiting for administrator approval."
+            ))
 
         except Exception as error:
             if connection:
@@ -192,9 +225,12 @@ def register():
 
             print("Registration error:", error)
 
+            import traceback
+            traceback.print_exc()
+
             return render_template(
                 "register.html",
-                error="Registration failed. Your School ID or email may already be registered."
+                error=f"Registration error: {str(error)}"
             )
 
         finally:
@@ -205,6 +241,283 @@ def register():
                 connection.close()
 
     return render_template("register.html")
+
+# Legacy email-verification route; local registrations no longer use it.
+@app.route("/verify-email", methods=["GET", "POST"])
+def verify_email():
+
+    # Legacy route: account approval is handled by the administrator now.
+    return redirect(url_for(
+        "login",
+        success="Registration is complete. Please wait for administrator approval."
+    ))
+
+
+    connection = None
+    cursor = None
+
+    if request.method == "POST":
+
+        # Get the code entered by the user
+        entered_otp = request.form.get("otp", "").strip()
+
+        if not entered_otp.isdigit() or len(entered_otp) != 6:
+            return render_template(
+                "verify_email.html",
+                error="Please enter a valid six-digit code."
+            )
+
+        try:
+            connection = get_db_connection()
+            cursor = connection.cursor(dictionary=True)
+
+            # Find the latest unused email verification code
+            cursor.execute(
+                """
+                SELECT *
+                FROM email_verifications
+                WHERE user_id = %s
+                AND is_used = FALSE
+                ORDER BY verification_id DESC
+                LIMIT 1
+                """,
+                (user_id,)
+            )
+
+            verification = cursor.fetchone()
+
+            if not verification:
+                return render_template(
+                    "verify_email.html",
+                    error="No active verification code found. Please request a new code."
+                )
+
+            # Check if the code has expired
+            if datetime.now() > verification["expires_at"]:
+
+                cursor.execute(
+                    """
+                    UPDATE email_verifications
+                    SET is_used = TRUE
+                    WHERE verification_id = %s
+                    """,
+                    (verification["verification_id"],)
+                )
+
+                connection.commit()
+                print("Resend OTP saved successfully!")
+
+                return render_template(
+                    "verify_email.html",
+                    error="Your verification code has expired. Please request a new code."
+                )
+
+            # Limit incorrect attempts
+            if verification["attempts"] >= 5:
+                return render_template(
+                    "verify_email.html",
+                    error="Too many incorrect attempts. Please request a new code."
+                )
+
+            # Check whether the entered code is correct
+            if not check_password_hash(
+                verification["otp_hash"],
+                entered_otp
+            ):
+
+                cursor.execute(
+                    """
+                    UPDATE email_verifications
+                    SET attempts = attempts + 1
+                    WHERE verification_id = %s
+                    """,
+                    (verification["verification_id"],)
+                )
+
+                connection.commit()
+
+                return render_template(
+                    "verify_email.html",
+                    error="Incorrect verification code. Please try again."
+                )
+
+            # Mark the code as used
+            cursor.execute(
+                """
+                UPDATE email_verifications
+                SET is_used = TRUE
+                WHERE verification_id = %s
+                """,
+                (verification["verification_id"],)
+            )
+
+            # Mark the user's email as verified
+            cursor.execute(
+                """
+                UPDATE users
+                SET email_verified = TRUE
+                WHERE user_id = %s
+                """,
+                (user_id,)
+            )
+
+            connection.commit()
+
+            # Clear the verification session
+            session.pop("email_verification_user_id", None)
+
+            return redirect(url_for(
+                "login",
+                success="Gmail verified successfully. Your account is now waiting for administrator approval."
+            ))
+
+        except Exception as error:
+            if connection:
+                connection.rollback()
+
+            print("Email verification error:", error)
+
+            return render_template(
+                "verify_email.html",
+                error="Unable to verify your email. Please try again."
+            ), 500
+
+        finally:
+            if cursor:
+                cursor.close()
+
+            if connection and connection.is_connected():
+                connection.close()
+
+    return render_template("verify_email.html")
+
+
+# Resend the email verification code
+@app.route("/resend-email-otp", methods=["POST"])
+def resend_email_otp():
+
+    session.pop("email_verification_user_id", None)
+    return redirect(url_for("login"))
+
+    user_id = session.get("email_verification_user_id")
+
+    if not user_id:
+        return redirect(url_for("register"))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        # Get the user's registered email
+        cursor.execute(
+            """
+            SELECT email, email_verified
+            FROM users
+            WHERE user_id = %s
+            """,
+            (user_id,)
+        )
+
+        user = cursor.fetchone()
+
+        if not user:
+            session.pop("email_verification_user_id", None)
+            return redirect(url_for("register"))
+
+        if user["email_verified"]:
+            session.pop("email_verification_user_id", None)
+            return redirect(url_for("login"))
+
+        # Check the last time a code was sent
+        cursor.execute(
+            """
+            SELECT created_at
+            FROM email_verifications
+            WHERE user_id = %s
+            ORDER BY verification_id DESC
+            LIMIT 1
+            """,
+            (user_id,)
+        )
+
+        latest_verification = cursor.fetchone()
+
+        if latest_verification:
+            elapsed = (
+                datetime.now() - latest_verification["created_at"]
+            ).total_seconds()
+
+            if elapsed < 60:
+                return render_template(
+                    "verify_email.html",
+                    error="Please wait 60 seconds before requesting another code."
+                )
+
+        # Generate a new six-digit code
+        otp = str(secrets.randbelow(900000) + 100000)
+
+        # Hash the new code
+        otp_hash = generate_password_hash(otp)
+
+        # Set expiration to five minutes
+        expires_at = datetime.now() + timedelta(minutes=5)
+
+        # Invalidate previous codes
+        cursor.execute(
+            """
+            UPDATE email_verifications
+            SET is_used = TRUE
+            WHERE user_id = %s
+            AND is_used = FALSE
+            """,
+            (user_id,)
+        )
+
+        # Save the new verification code
+        cursor.execute(
+            """
+            INSERT INTO email_verifications
+            (user_id, otp_hash, expires_at)
+            VALUES (%s, %s, %s)
+            """,
+            (user_id, otp_hash, expires_at)
+        )
+
+        connection.commit()
+        print("Registration OTP resent successfully!")
+
+        # Send the new code to Gmail
+        send_otp_email(
+            user["email"],
+            otp,
+            purpose="email_verification"
+        )
+
+        return render_template(
+            "verify_email.html",
+            success="A new verification code has been sent to your Gmail."
+        )
+
+    except Exception as error:
+        if connection:
+            connection.rollback()
+
+        print("Resend email OTP error:", error)
+
+        return render_template(
+            "verify_email.html",
+            error="Unable to send a new verification code. Please try again."
+        ), 500
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
 
 
 # Forgot password page
@@ -428,18 +741,1029 @@ def verify_otp():
     return render_template("verify_otp.html")
 
 
-        # Temporary dashboard after successful login
-@app.route("/dashboard")
+# Reset password after OTP verification
+@app.route("/reset-password", methods=["GET", "POST"])
+def reset_password():
+
+    if "otp_verified_user_id" not in session:
+        return redirect(url_for("forgot_password"))
+
+    if request.method == "POST":
+        password = request.form.get("password", "")
+        confirm_password = request.form.get("confirm_password", "")
+
+        if len(password) < 8:
+            return render_template(
+                "reset_password.html",
+                error="Password must be at least 8 characters."
+            )
+
+        if password != confirm_password:
+            return render_template(
+                "reset_password.html",
+                error="Passwords do not match."
+            )
+
+        connection = None
+        cursor = None
+
+        try:
+            connection = get_db_connection()
+            cursor = connection.cursor()
+
+            cursor.execute(
+                """
+                UPDATE users
+                SET password_hash = %s
+                WHERE user_id = %s
+                """,
+                (
+                    generate_password_hash(password),
+                    session["otp_verified_user_id"]
+                )
+            )
+
+            connection.commit()
+
+            session.pop("otp_verified_user_id", None)
+            session.pop("reset_user_id", None)
+
+            return redirect(url_for("login"))
+
+        except Exception as error:
+            if connection:
+                connection.rollback()
+
+            print("Reset password error:", error)
+
+            return render_template(
+                "reset_password.html",
+                error="Unable to reset your password. Please try again."
+            ), 500
+
+        finally:
+            if cursor:
+                cursor.close()
+
+            if connection and connection.is_connected():
+                connection.close()
+
+    return render_template("reset_password.html")
+
+
+# Student dashboard and technical-assistance request submission
+@app.route("/dashboard", methods=["GET", "POST"])
 def dashboard():
 
     if "user_id" not in session:
         return redirect(url_for("login"))
 
-    return f"""
-        <h1>Welcome to NETHELP, {session['full_name']}!</h1>
-        <p>Your role: {session['role']}</p>
-        <a href="/logout">Logout</a>
-    """
+    if session.get("role") == "admin":
+        return redirect(url_for("admin_dashboard"))
+
+    if session.get("role") not in ["student", "instructor"]:
+        return "Access denied.", 403
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        if request.method == "POST":
+            assistance_type = request.form.get("assistance_type", "").strip()
+            building = request.form.get("building", "").strip()
+            floor = request.form.get("floor", "").strip()
+            room = request.form.get("room", "").strip()
+            description = request.form.get("description", "").strip()
+
+            if not all([assistance_type, building, floor, room, description]):
+                return render_template(
+                    "dashboard.html",
+                    full_name=session.get("full_name", "User"),
+                    role=session.get("role", ""),
+                    notifications=[],
+                    requests=[],
+                    error="Please fill in all request fields."
+                )
+
+            cursor.execute(
+                """
+                INSERT INTO requests (
+                    user_id,
+                    assistance_type,
+                    building,
+                    floor,
+                    room,
+                    description,
+                    status
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, 'Pending')
+                """,
+                (
+                    session["user_id"],
+                    assistance_type,
+                    building,
+                    floor,
+                    room,
+                    description
+                )
+            )
+            connection.commit()
+
+        cursor.execute(
+            """
+            SELECT
+                request_id,
+                assistance_type,
+                building,
+                floor,
+                room,
+                description,
+                status,
+                created_at,
+                updated_at
+            FROM requests
+            WHERE user_id = %s
+            ORDER BY created_at DESC
+            """,
+            (session["user_id"],)
+        )
+        student_requests = cursor.fetchall()
+
+        cursor.execute(
+            """
+            SELECT notification_id, title, message, created_at
+            FROM notifications
+            WHERE user_id = %s
+            AND is_read = FALSE
+            ORDER BY created_at DESC
+            """,
+            (session["user_id"],)
+        )
+
+        notifications = cursor.fetchall()
+
+        if notifications:
+            notification_ids = [
+                notification["notification_id"]
+                for notification in notifications
+            ]
+            placeholders = ",".join(["%s"] * len(notification_ids))
+
+            cursor.execute(
+                f"UPDATE notifications SET is_read = TRUE WHERE notification_id IN ({placeholders})",
+                tuple(notification_ids)
+            )
+            connection.commit()
+
+        return render_template(
+            "dashboard.html",
+            full_name=session.get("full_name", "User"),
+            role=session.get("role", ""),
+            notifications=notifications,
+            requests=student_requests,
+            success="Request submitted successfully." if request.method == "POST" else ""
+        )
+
+    except Exception as error:
+        if connection:
+            connection.rollback()
+
+        print("Dashboard error:", error)
+        return "Unable to load dashboard.", 500
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+# Cancel a student's own request only while it is pending
+@app.route("/requests/<int:request_id>/cancel", methods=["POST"])
+def cancel_request(request_id):
+
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    if session.get("role") not in ["student", "instructor"]:
+        return "Access denied.", 403
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        cursor.execute(
+            """
+            SELECT request_id
+            FROM requests
+            WHERE request_id = %s
+            AND user_id = %s
+            AND status = 'Pending'
+            """,
+            (request_id, session["user_id"])
+        )
+
+        pending_request = cursor.fetchone()
+
+        if not pending_request:
+            return "Request cannot be cancelled.", 400
+
+        cursor.execute(
+            """
+            UPDATE requests
+            SET status = 'Cancelled'
+            WHERE request_id = %s
+            AND user_id = %s
+            AND status = 'Pending'
+            """,
+            (request_id, session["user_id"])
+        )
+        connection.commit()
+
+        return redirect(url_for("dashboard"))
+
+    except Exception as error:
+        if connection:
+            connection.rollback()
+
+        print("Cancel request error:", error)
+        return "Unable to cancel the request.", 500
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+# OJT dashboard - view and manage student requests
+@app.route("/ojt/dashboard")
+def ojt_dashboard():
+
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    if session.get("role") != "ojt":
+        return "Access denied. OJT only.", 403
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        cursor.execute(
+            """
+            SELECT
+                r.request_id,
+                r.assistance_type,
+                r.building,
+                r.floor,
+                r.room,
+                r.description,
+                r.status,
+                r.created_at,
+                r.updated_at,
+                r.assigned_to,
+                u.full_name AS student_name,
+                u.school_id
+            FROM requests r
+            JOIN users u ON u.user_id = r.user_id
+            ORDER BY
+                CASE r.status
+                    WHEN 'Pending' THEN 1
+                    WHEN 'Accepted' THEN 2
+                    WHEN 'In Progress' THEN 3
+                    WHEN 'Completed' THEN 4
+                    ELSE 5
+                END,
+                r.created_at DESC
+            """
+        )
+
+        requests_list = cursor.fetchall()
+
+        return render_template(
+            "ojt_dashboard.html",
+            full_name=session.get("full_name", "OJT"),
+            requests=requests_list
+        )
+
+    except Exception as error:
+        print("OJT dashboard error:", error)
+        return "Unable to load OJT dashboard.", 500
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+# OJT request detail page
+@app.route("/ojt/requests/<int:request_id>")
+def ojt_request_detail(request_id):
+
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    if session.get("role") != "ojt":
+        return "Access denied. OJT only.", 403
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        cursor.execute(
+            """
+            SELECT
+                r.request_id,
+                r.assistance_type,
+                r.building,
+                r.floor,
+                r.room,
+                r.description,
+                r.status,
+                r.assigned_to,
+                r.created_at,
+                r.updated_at,
+                u.full_name AS student_name,
+                u.school_id,
+                u.email
+            FROM requests r
+            JOIN users u ON u.user_id = r.user_id
+            WHERE r.request_id = %s
+            """,
+            (request_id,)
+        )
+
+        request_detail = cursor.fetchone()
+
+        if not request_detail:
+            return "Request not found.", 404
+
+        # Get all comments belonging to this request
+        cursor.execute(
+            """
+            SELECT
+                c.comment_id,
+                c.comment_text,
+                c.created_at,
+                u.full_name,
+                u.role
+            FROM comments c
+            JOIN users u ON u.user_id = c.user_id
+            WHERE c.request_id = %s
+            ORDER BY c.created_at ASC
+            """,
+            (request_id,)
+        )
+
+        comments = cursor.fetchall()
+
+        return render_template(
+            "ojt_request_detail.html",
+            full_name=session.get("full_name", "OJT"),
+            request=request_detail,
+            comments=comments
+        )
+
+    except Exception as error:
+        print("OJT request detail error:", error)
+        return "Unable to load request details.", 500
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+# OJT users update request status
+@app.route("/ojt/requests/<int:request_id>/<string:action>", methods=["POST"])
+def update_request_status(request_id, action):
+
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    if session.get("role") != "ojt":
+        return "Access denied. OJT only.", 403
+
+    allowed_actions = {
+        "accept": ("Pending", "Accepted"),
+        "progress": ("Accepted", "In Progress"),
+        "complete": ("In Progress", "Completed")
+    }
+
+    if action not in allowed_actions:
+        return "Invalid request action.", 400
+
+    current_status, new_status = allowed_actions[action]
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        cursor.execute(
+            """
+            SELECT request_id, user_id, status, assigned_to
+            FROM requests
+            WHERE request_id = %s
+            """,
+            (request_id,)
+        )
+
+        student_request = cursor.fetchone()
+
+        if not student_request:
+            return "Request not found.", 404
+
+        if student_request["status"] != current_status:
+            return "Request status no longer allows this action.", 400
+
+        if action == "accept":
+            cursor.execute(
+                """
+                UPDATE requests
+                SET status = %s, assigned_to = %s
+                WHERE request_id = %s AND status = 'Pending'
+                """,
+                (new_status, session["user_id"], request_id)
+            )
+        else:
+            if student_request["assigned_to"] != session["user_id"]:
+                return "Only the assigned OJT can update this request.", 403
+
+            cursor.execute(
+                """
+                UPDATE requests
+                SET status = %s
+                WHERE request_id = %s
+                AND status = %s
+                AND assigned_to = %s
+                """,
+                (
+                    new_status,
+                    request_id,
+                    current_status,
+                    session["user_id"]
+                )
+            )
+
+        if cursor.rowcount != 1:
+            connection.rollback()
+            return "Request status could not be updated.", 409
+
+        cursor.execute(
+            """
+            INSERT INTO notifications (user_id, title, message)
+            VALUES (%s, %s, %s)
+            """,
+            (
+                student_request["user_id"],
+                "Request Update",
+                f"Your request #{request_id} is now {new_status}."
+            )
+        )
+
+        connection.commit()
+        return redirect(url_for("ojt_request_detail", request_id=request_id))
+
+    except Exception as error:
+        if connection:
+            connection.rollback()
+
+        print("OJT request update error:", error)
+        return "Unable to update request status.", 500
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+# OJT users can send comments on requests
+@app.route("/ojt/requests/<int:request_id>/comment", methods=["POST"])
+def add_ojt_comment(request_id):
+
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    if session.get("role") != "ojt":
+        return "Access denied. OJT only.", 403
+
+    comment_text = request.form.get("comment_text", "").strip()
+
+    if not comment_text:
+        return redirect(url_for(
+            "ojt_request_detail",
+            request_id=request_id
+        ))
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        # Check whether the request exists
+        cursor.execute(
+            """
+            SELECT request_id, assigned_to
+            FROM requests
+            WHERE request_id = %s
+            """,
+            (request_id,)
+        )
+
+        student_request = cursor.fetchone()
+
+        if not student_request:
+            return "Request not found.", 404
+
+        # Only the assigned OJT can comment
+        if student_request["assigned_to"] != session["user_id"]:
+            return "You are not assigned to this request.", 403
+
+        # Save the comment
+        cursor.execute(
+            """
+            INSERT INTO comments (request_id, user_id, comment_text)
+            VALUES (%s, %s, %s)
+            """,
+            (request_id, session["user_id"], comment_text)
+        )
+
+        connection.commit()
+
+        return redirect(url_for(
+            "ojt_request_detail",
+            request_id=request_id
+        ))
+
+    except Exception as error:
+        if connection:
+            connection.rollback()
+
+        print("OJT comment error:", error)
+        return "Unable to send comment.", 500
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+# Student request details and conversation
+@app.route("/requests/<int:request_id>/details", methods=["GET", "POST"])
+def student_request_details(request_id):
+
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    if session.get("role") not in ["student", "instructor"]:
+        return "Access denied. Student account only.", 403
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        cursor.execute(
+            """
+            SELECT
+                r.request_id,
+                r.assistance_type,
+                r.building,
+                r.floor,
+                r.room,
+                r.description,
+                r.status,
+                r.assigned_to,
+                r.created_at,
+                r.updated_at,
+                u.full_name AS student_name,
+                u.school_id,
+                o.full_name AS ojt_name
+            FROM requests r
+            JOIN users u ON u.user_id = r.user_id
+            LEFT JOIN users o ON o.user_id = r.assigned_to
+            WHERE r.request_id = %s
+            AND r.user_id = %s
+            """,
+            (request_id, session["user_id"])
+        )
+
+        request_detail = cursor.fetchone()
+
+        if not request_detail:
+            return "Request not found.", 404
+
+        if request.method == "POST":
+            comment_text = request.form.get("comment_text", "").strip()
+
+            if comment_text:
+                cursor.execute(
+                    """
+                    INSERT INTO comments (request_id, user_id, comment_text)
+                    VALUES (%s, %s, %s)
+                    """,
+                    (request_id, session["user_id"], comment_text)
+                )
+                connection.commit()
+
+        cursor.execute(
+            """
+            SELECT
+                c.comment_id,
+                c.comment_text,
+                c.created_at,
+                u.full_name,
+                u.role
+            FROM comments c
+            JOIN users u ON u.user_id = c.user_id
+            WHERE c.request_id = %s
+            ORDER BY c.created_at ASC
+            """,
+            (request_id,)
+        )
+
+        comments = cursor.fetchall()
+
+        return render_template(
+            "request_details.html",
+            full_name=session.get("full_name", "Student"),
+            request=request_detail,
+            comments=comments
+        )
+
+    except Exception as error:
+        if connection:
+            connection.rollback()
+
+        print("Student request details error:", error)
+        return "Unable to load request details.", 500
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+# Admin dashboard - view pending registrations
+@app.route("/admin/dashboard")
+def admin_dashboard():
+
+    # Make sure the user is logged in
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    # Only administrators can access this page
+    if session.get("role") != "admin":
+        return "Access denied. Administrator only.", 403
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        # Get all accounts waiting for approval
+        cursor.execute("""
+            SELECT
+                user_id,
+                full_name,
+                school_id,
+                email,
+                requested_role,
+                created_at
+            FROM users
+            WHERE account_status = 'Pending'
+            AND requested_role IS NOT NULL
+            ORDER BY created_at DESC
+        """)
+
+        pending_users = cursor.fetchall()
+
+        cursor.execute("SELECT COUNT(*) AS total FROM users WHERE account_status = 'Pending'")
+        pending_count = cursor.fetchone()["total"]
+
+        cursor.execute("SELECT COUNT(*) AS total FROM users WHERE account_status = 'Approved'")
+        approved_count = cursor.fetchone()["total"]
+
+        cursor.execute("SELECT COUNT(*) AS total FROM users WHERE account_status = 'Rejected'")
+        rejected_count = cursor.fetchone()["total"]
+
+        cursor.execute("SELECT COUNT(*) AS total FROM users WHERE role = 'student'")
+        student_count = cursor.fetchone()["total"]
+
+        cursor.execute("SELECT COUNT(*) AS total FROM users WHERE role = 'ojt'")
+        ojt_count = cursor.fetchone()["total"]
+
+        return render_template(
+            "admin_dashboard.html",
+            pending_users=pending_users,
+            pending_count=pending_count,
+            approved_count=approved_count,
+            rejected_count=rejected_count,
+            student_count=student_count,
+            ojt_count=ojt_count
+        )
+
+    except Exception as error:
+        print("Admin dashboard error:", error)
+        return "Unable to load administrator dashboard.", 500
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+@app.route("/admin/pending")
+def admin_pending_accounts():
+
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    if session.get("role") != "admin":
+        return "Access denied. Administrator only.", 403
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT user_id, full_name, school_id, email, requested_role, created_at
+            FROM users
+            WHERE account_status = 'Pending' AND requested_role IS NOT NULL
+            ORDER BY created_at DESC
+            """
+        )
+        users = cursor.fetchall()
+
+        return render_template(
+            "admin_accounts.html",
+            page_title="Pending registrations",
+            active_view="pending",
+            users=users,
+            empty_title="No pending registrations",
+            empty_message="All registration requests have been reviewed."
+        )
+
+    except Exception as error:
+        print("Pending accounts error:", error)
+        return "Unable to load pending accounts.", 500
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+@app.route("/admin/approved")
+def admin_approved_accounts():
+
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    if session.get("role") != "admin":
+        return "Access denied. Administrator only.", 403
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT user_id, full_name, school_id, email, role, approved_at
+            FROM users
+            WHERE account_status = 'Approved'
+            ORDER BY approved_at DESC
+            """
+        )
+        users = cursor.fetchall()
+
+        return render_template(
+            "admin_accounts.html",
+            page_title="Approved Accounts",
+            active_view="approved",
+            users=users,
+            empty_title="No approved accounts",
+            empty_message="Approved accounts will appear here."
+        )
+
+    except Exception as error:
+        print("Approved accounts error:", error)
+        return "Unable to load approved accounts.", 500
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+@app.route("/admin/rejected")
+def admin_rejected_accounts():
+
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    if session.get("role") != "admin":
+        return "Access denied. Administrator only.", 403
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT user_id, full_name, school_id, email, requested_role, approved_at
+            FROM users
+            WHERE account_status = 'Rejected'
+            ORDER BY approved_at DESC
+            """
+        )
+        users = cursor.fetchall()
+
+        return render_template(
+            "admin_accounts.html",
+            page_title="Rejected Accounts",
+            active_view="rejected",
+            users=users,
+            empty_title="No rejected accounts",
+            empty_message="Rejected registrations will appear here."
+        )
+
+    except Exception as error:
+        print("Rejected accounts error:", error)
+        return "Unable to load rejected accounts.", 500
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
+
+
+# Admin action - approve or reject an account
+@app.route("/admin/review/<int:user_id>", methods=["POST"])
+def review_account(user_id):
+
+    # Make sure the user is logged in
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
+    # Only administrators can review accounts
+    if session.get("role") != "admin":
+        return "Access denied. Administrator only.", 403
+
+    # Get the action and assigned role from the form
+    action = request.form.get("action", "").strip()
+    assigned_role = request.form.get("assigned_role", "").strip()
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        # Check whether this account is still pending
+        cursor.execute(
+            """
+            SELECT user_id
+            FROM users
+            WHERE user_id = %s
+            AND account_status = 'Pending'
+            AND requested_role IS NOT NULL
+            """,
+            (user_id,)
+        )
+
+        pending_user = cursor.fetchone()
+
+        if not pending_user:
+            return "Account not found or already reviewed.", 404
+
+        # Approve the account using the role selected by admin
+        if action == "approve":
+
+            if assigned_role not in ["student", "instructor", "ojt"]:
+                return "Please select a valid role.", 400
+
+            cursor.execute(
+                """
+                UPDATE users
+                SET role = %s,
+                    account_status = 'Approved',
+                    approved_at = NOW(),
+                    approved_by = %s
+                WHERE user_id = %s
+                """,
+                (assigned_role, session["user_id"], user_id)
+            )
+
+            cursor.execute(
+                """
+                INSERT INTO notifications (user_id, title, message)
+                VALUES (%s, %s, %s)
+                """,
+                (
+                    user_id,
+                    "Account Approved",
+                    "Your account has been approved. You can now access NETHELP."
+                )
+            )
+
+        # Reject the account
+        elif action == "reject":
+
+            cursor.execute(
+                """
+                UPDATE users
+                SET role = NULL,
+                    account_status = 'Rejected',
+                    approved_at = NOW(),
+                    approved_by = %s
+                WHERE user_id = %s
+                """,
+                (session["user_id"], user_id)
+            )
+
+            cursor.execute(
+                """
+                INSERT INTO notifications (user_id, title, message)
+                VALUES (%s, %s, %s)
+                """,
+                (
+                    user_id,
+                    "Account Rejected",
+                    "Your registration was rejected. Please contact the administrator."
+                )
+            )
+
+        else:
+            return "Invalid administrator action.", 400
+
+        connection.commit()
+
+        return redirect(url_for("admin_dashboard"))
+
+    except Exception as error:
+        if connection:
+            connection.rollback()
+
+        print("Account review error:", error)
+        return "Unable to review this account.", 500
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
 
 
 # Logout page
@@ -451,4 +1775,4 @@ def logout():
 
 # Start the application
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(host="0.0.0.0", port=int(os.getenv("PORT", "5000")), debug=True)

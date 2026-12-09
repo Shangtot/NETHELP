@@ -147,6 +147,8 @@ Never upload `.env` to GitHub.
 python app.py
 ```
 
+The app listens on all network interfaces. The terminal will display both the local URL and a LAN URL.
+
 ### 3. Open the application
 
 On the server computer, open:
@@ -156,22 +158,49 @@ http://127.0.0.1:5000
 ## Access Through the School LAN
 
 1. Connect the server computer to the school network.
-2. Find the server computer's local IP address.
-3. Configure Flask to listen on the network interface.
-4. Allow the application port through the server's firewall.
+2. Find the server computer's local IP address with `ipconfig`.
+3. Start Flask with `python app.py`; it automatically listens on `0.0.0.0:5000`.
+4. Allow TCP port `5000` through Windows Defender Firewall if the client cannot connect.
 5. Other devices connected to the same LAN can open:
 
 ```text
 http://SERVER-IP-ADDRESS:5000
 ```
 
-Example:
+The verified address for the current server setup is:
 
 ```text
-http://192.168.1.100:5000
+http://10.23.78.85:5000
 ```
 
-Phones and computers must be connected to the same school network.
+DHCP may assign a different IP later. Recheck it with `ipconfig` and update this URL.
+
+Phones and computers must be connected to the same school network. This server address is local to the network and may change if DHCP assigns a new IP.
+
+## Automated Workflow Test
+
+The workflow test creates temporary student and OJT accounts, a request, student/OJT comments, and then removes the test data:
+
+```powershell
+python test_workflows.py
+```
+
+A successful run prints `Workflow tests passed`.
+
+## Instructor Demonstration
+
+Use [INSTRUCTOR_DEMO.md](INSTRUCTOR_DEMO.md) for the complete preparation and presentation sequence.
+
+## Demonstration Sequence
+
+1. Register a student account and wait for administrator approval.
+2. Approve the student from the admin dashboard.
+3. Log in as the student and submit a technical assistance request.
+4. Log in as an approved OJT account.
+5. Open the request, accept it, and mark it in progress.
+6. Exchange comments between the student and OJT detail pages.
+7. Mark the request completed.
+8. Log in again as the student to confirm the final status and notification.
 
 ## Important Notes
 

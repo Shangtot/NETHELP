@@ -76,5 +76,26 @@ CREATE TABLE IF NOT EXISTS comments (
 );
 
 
+-- 4. NOTIFICATIONS TABLE
+CREATE TABLE IF NOT EXISTS notifications (
+    notification_id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    title VARCHAR(100) NOT NULL,
+    message TEXT NOT NULL,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_notifications_user
+        FOREIGN KEY (user_id)
+        REFERENCES users(user_id)
+        ON DELETE CASCADE,
+
+    INDEX idx_notifications_user_read (
+        user_id,
+        is_read,
+        created_at
+    )
+);
+
 -- Confirm the tables
 SHOW TABLES;

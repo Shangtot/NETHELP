@@ -9,8 +9,8 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-# Send a password reset OTP to the user's Gmail
-def send_otp_email(recipient_email, otp):
+# Send an OTP for registration verification or password recovery
+def send_otp_email(recipient_email, otp, purpose="password_reset"):
 
     # Get the sender Gmail settings
     sender_email = os.getenv("MAIL_USERNAME")
@@ -21,14 +21,34 @@ def send_otp_email(recipient_email, otp):
     if not all([sender_email, sender_password, sender_name]):
         raise ValueError("Gmail settings are missing from the .env file.")
 
-    # Create the email message
+    # Prepare the email message
     message = EmailMessage()
 
-    message["Subject"] = "NETHELP Password Reset Code"
-    message["From"] = sender_name
-    message["To"] = recipient_email
+    if purpose == "email_verification":
 
-    message.set_content(f"""
+        message["Subject"] = "NETHELP Email Verification Code"
+
+        message.set_content(f"""
+Hello!
+
+Thank you for registering with NETHELP.
+
+Your email verification code is:
+
+{otp}
+
+This code will expire in 5 minutes.
+
+If you did not register for NETHELP, you can ignore this email.
+
+NETHELP - OJT Service Request and Assistance Management System
+""")
+
+    else:
+
+        message["Subject"] = "NETHELP Password Reset Code"
+
+        message.set_content(f"""
 Hello!
 
 You requested to reset your NETHELP password.
@@ -43,6 +63,9 @@ If you did not request this code, you can ignore this email.
 
 NETHELP - OJT Service Request and Assistance Management System
 """)
+
+    message["From"] = sender_name
+    message["To"] = recipient_email
 
     # Connect to Gmail and send the email
     with smtplib.SMTP("smtp.gmail.com", 587) as server:

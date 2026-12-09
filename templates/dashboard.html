@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NETHELP - Student Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+</head>
+<body class="dashboard-page">
+    <header>
+        <h1>NETHELP</h1>
+        <p>REQUEST PORTAL</p>
+
+        <nav class="dashboard-nav" aria-label="Student dashboard navigation">
+            <a class="active" href="{{ url_for('dashboard') }}"><span>▦</span> Dashboard</a>
+            <a href="#submit-request"><span>＋</span> Submit Request</a>
+            <a href="#my-requests"><span>▤</span> My Requests</a>
+            <a href="#notifications"><span>●</span> Notifications <b>{{ notifications|length }}</b></a>
+        </nav>
+
+        <a class="dashboard-logout" href="{{ url_for('logout') }}">↗ Logout</a>
+    </header>
+
+    <main>
+        <div class="dashboard-topbar">
+            <h2>Dashboard</h2>
+            <div class="dashboard-tools">
+                <label class="dashboard-search">
+                    <span aria-hidden="true">⌕</span>
+                    <input type="search" placeholder="Search" aria-label="Search requests">
+                </label>
+                <button class="dashboard-icon-button" type="button" aria-label="Notifications">●</button>
+                <span class="dashboard-avatar" aria-label="User menu">{{ full_name[:1]|upper }}</span>
+            </div>
+        </div>
+
+        <section class="dashboard-banner">
+            <div>
+                <small>WEDNESDAY, DECEMBER 9</small>
+                <h2>Good day, {{ full_name }}.</h2>
+                <p>Here is what's happening with your support requests today.</p>
+            </div>
+            <strong aria-hidden="true" style="font-size:44px;">?</strong>
+        </section>
+
+        <section class="metric-grid" aria-label="Request summary">
+            <article class="metric-card">
+                <div><small>Total Requests</small><strong>{{ requests|length }}</strong></div>
+                <span>▤</span>
+            </article>
+            <article class="metric-card">
+                <div><small>Pending</small><strong>{{ requests|selectattr('status','equalto','Pending')|list|length }}</strong></div>
+                <span>◷</span>
+            </article>
+            <article class="metric-card">
+                <div><small>In Progress</small><strong>{{ requests|selectattr('status','equalto','In Progress')|list|length }}</strong></div>
+                <span>W</span>
+            </article>
+            <article class="metric-card">
+                <div><small>Completed</small><strong>{{ requests|selectattr('status','equalto','Completed')|list|length }}</strong></div>
+                <span>✓</span>
+            </article>
+        </section>
+
+        {% if success %}
+            <p style="color: green;">{{ success }}</p>
+        {% endif %}
+
+        {% if error %}
+            <p style="color: red;">{{ error }}</p>
+        {% endif %}
+
+        <section id="my-requests" class="dashboard-requests-section">
+            <div class="dashboard-section-heading">
+                <div>
+                    <h2>Recent requests</h2>
+                    <p>Your latest technical assistance activity</p>
+                </div>
+                <a href="#my-requests">View all ›</a>
+            </div>
+
+            {% if requests %}
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Request ID</th>
+                            <th>Assistance</th>
+                            <th>Location</th>
+                            <th>Status</th>
+                            <th>Date Submitted</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in requests[:4] %}
+                        <tr>
+                            <td>REQ-{{ item.request_id }}</td>
+                            <td>{{ item.assistance_type }}</td>
+                            <td>{{ item.building }}, {{ item.floor }}, {{ item.room }}</td>
+                            <td><span class="status-pill status-{{ item.status|lower|replace(' ', '-') }}">{{ item.status }}</span></td>
+                            <td>{{ item.created_at }}</td>
+                            <td>
+                                <a href="{{ url_for('student_request_details', request_id=item.request_id) }}">View ›</a>
+                                {% if item.status == 'Pending' %}
+                                    <form method="POST" action="{{ url_for('cancel_request', request_id=item.request_id) }}">
+                                        <button type="submit" onclick="return confirm('Cancel this request?');">Cancel</button>
+                                    </form>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            {% else %}
+                <p>You have not submitted any requests.</p>
+            {% endif %}
+        </section>
+
+        <section id="submit-request" class="dashboard-submit-section">
+            <h2>Submit Technical Assistance Request</h2>
+
+            <form method="POST" action="{{ url_for('dashboard') }}">
+                <label for="assistance_type">Assistance Type</label>
+                <input id="assistance_type" name="assistance_type" type="text" required>
+
+                <label for="building">Building</label>
+                <input id="building" name="building" type="text" required>
+
+                <label for="floor">Floor</label>
+                <input id="floor" name="floor" type="text" required>
+
+                <label for="room">Room</label>
+                <input id="room" name="room" type="text" required>
+
+                <label for="description">Problem Description</label>
+                <textarea id="description" name="description" required></textarea>
+
+                <button type="submit">Submit Request</button>
+            </form>
+        </section>
+
+        <section id="notifications" class="dashboard-notifications">
+            <h2>Notifications</h2>
+            {% if notifications %}
+                {% for notification in notifications %}
+                    <article>
+                        <h3>{{ notification.title }}</h3>
+                        <p>{{ notification.message }}</p>
+                        <small>{{ notification.created_at }}</small>
+                    </article>
+                {% endfor %}
+            {% else %}
+                <p>No new notifications.</p>
+            {% endif %}
+        </section>
+
+    </main>
+</body>
+</html>

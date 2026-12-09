@@ -1,0 +1,97 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NETHELP - Administrator</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+</head>
+<body class="dashboard-page admin-page">
+    <header>
+        <h1>NETHELP</h1>
+        <p>ADMIN PORTAL</p>
+
+        <nav class="dashboard-nav" aria-label="Administrator navigation">
+            <a class="active" href="{{ url_for('admin_dashboard') }}"><span>▦</span> Dashboard</a>
+            <a href="{{ url_for('admin_pending_accounts') }}"><span>◷</span> Pending registrations <b>{{ pending_count }}</b></a>
+            <a href="{{ url_for('admin_approved_accounts') }}"><span>♙</span> Approved Accounts</a>
+            <a href="{{ url_for('admin_rejected_accounts') }}"><span>×</span> Rejected Accounts</a>
+        </nav>
+
+        <div class="admin-preview-user">
+            <small>PREVIEW ROLE</small>
+            <strong>Administrator</strong>
+        </div>
+
+        <a class="dashboard-logout" href="{{ url_for('logout') }}">↗ Logout</a>
+    </header>
+
+    <main>
+        <div class="dashboard-topbar admin-topbar">
+            <h2>Dashboard</h2>
+            <div class="dashboard-tools">
+                <label class="dashboard-search"><span aria-hidden="true">⌕</span><input type="search" placeholder="Search" aria-label="Search accounts"></label>
+                <button class="dashboard-icon-button" type="button" aria-label="Notifications">●</button>
+                <span class="dashboard-avatar" aria-label="Administrator menu">{{ session.get('full_name', 'Admin')[:1]|upper }}</span>
+            </div>
+        </div>
+
+        <section class="admin-heading">
+            <small>ACCOUNT MANAGEMENT</small>
+            <h1>Administrator overview</h1>
+            <p>Manage account access and keep NETHELP secure.</p>
+        </section>
+
+        <section class="metric-grid admin-metrics">
+            <article class="metric-card"><div><small>Pending review</small><strong>{{ pending_count }}</strong></div><span class="metric-icon metric-pending">◷</span></article>
+            <article class="metric-card"><div><small>Active accounts</small><strong>{{ approved_count }}</strong></div><span class="metric-icon">♙</span></article>
+            <article class="metric-card"><div><small>Students</small><strong>{{ student_count }}</strong></div><span class="metric-icon">▦</span></article>
+            <article class="metric-card"><div><small>Staff &amp; OJT</small><strong>{{ ojt_count }}</strong></div><span class="metric-icon metric-safe">✓</span></article>
+        </section>
+
+        <section class="admin-table-card">
+            <div class="dashboard-section-heading">
+                <div><h2>Pending registrations</h2><p>New account requests waiting for review</p></div>
+                <a href="{{ url_for('admin_pending_accounts') }}">Review all ›</a>
+            </div>
+
+            {% if pending_users %}
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>Account</th><th>School ID</th><th>Requested role</th><th>Submitted</th><th>Action</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for user in pending_users[:5] %}
+                            <tr>
+                                <td>
+                                    <strong>{{ user.full_name }}</strong>
+                                    <small>{{ user.email }}</small>
+                                    <form id="review-{{ user.user_id }}" action="{{ url_for('review_account', user_id=user.user_id) }}" method="POST"></form>
+                                </td>
+                                <td>{{ user.school_id }}</td>
+                                <td><span class="role-pill">{{ user.requested_role }}</span></td>
+                                <td>{{ user.created_at }}</td>
+                                <td>
+                                    <select name="assigned_role" form="review-{{ user.user_id }}" aria-label="Assign role">
+                                        <option value="student" {% if user.requested_role == 'student' %}selected{% endif %}>Student</option>
+                                        <option value="instructor" {% if user.requested_role == 'instructor' %}selected{% endif %}>Instructor</option>
+                                        <option value="ojt">OJT</option>
+                                    </select>
+                                    <button class="icon-action approve-action" type="submit" form="review-{{ user.user_id }}" name="action" value="approve" aria-label="Approve {{ user.full_name }}">✓</button>
+                                    <button class="icon-action reject-action" type="submit" form="review-{{ user.user_id }}" name="action" value="reject" onclick="return confirm('Reject this account?');" aria-label="Reject {{ user.full_name }}">×</button>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <div class="empty-state"><span>✓</span><strong>No pending registrations</strong><p>All account requests have been reviewed.</p></div>
+            {% endif %}
+        </section>
+    </main>
+</body>
+</html>

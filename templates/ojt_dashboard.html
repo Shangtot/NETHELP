@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NETHELP - OJT Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+</head>
+<body class="dashboard-page">
+    <header>
+        <h1>NETHELP</h1>
+        <p>OJT Dashboard - Welcome, {{ full_name }}</p>
+        <a href="{{ url_for('logout') }}">Logout</a>
+    </header>
+
+    <main>
+        <h2>Student Assistance Requests</h2>
+
+        {% if requests %}
+            <table border="1" cellpadding="8">
+                <thead>
+                    <tr>
+                        <th>Request ID</th>
+                        <th>Student</th>
+                        <th>School ID</th>
+                        <th>Assistance</th>
+                        <th>Location</th>
+                        <th>Status</th>
+                        <th>Submitted</th>
+                        <th>Details</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in requests %}
+                    <tr>
+                        <td>{{ item.request_id }}</td>
+                        <td>{{ item.student_name }}</td>
+                        <td>{{ item.school_id }}</td>
+                        <td>{{ item.assistance_type }}</td>
+                        <td>{{ item.building }}, Floor {{ item.floor }}, Room {{ item.room }}</td>
+                        <td>{{ item.status }}</td>
+                        <td>{{ item.created_at }}</td>
+                        <td>
+                            <a href="{{ url_for('ojt_request_detail', request_id=item.request_id) }}">View</a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% else %}
+            <p>No submitted requests found.</p>
+        {% endif %}
+    </main>
+</body>
+</html>

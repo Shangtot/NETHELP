@@ -1,0 +1,54 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NETHELP - Verify Email</title>
+</head>
+<body>
+
+    <h1>NETHELP</h1>
+    <h2>Verify Your Gmail Address</h2>
+
+    <p>
+        We sent a 6-digit verification code to your registered Gmail address.
+    </p>
+
+    {% if error %}
+        <p style="color: red;">{{ error }}</p>
+    {% endif %}
+
+    {% if success %}
+        <p style="color: green;">{{ success }}</p>
+    {% endif %}
+
+    <form method="POST" action="{{ url_for('verify_email') }}">
+
+        <label for="otp">Verification Code</label>
+
+        <input
+            type="text"
+            id="otp"
+            name="otp"
+            maxlength="6"
+            pattern="[0-9]{6}"
+            inputmode="numeric"
+            placeholder="Enter 6-digit code"
+            required
+        >
+
+        <button type="submit">Verify Email</button>
+
+    </form>
+
+    <p>
+        Didn't receive the code?
+    </p>
+
+    <form method="POST" action="{{ url_for('resend_email_otp') }}">
+        <button type="submit">Resend Code</button>
+    </form>
+
+</body>
+</html>
