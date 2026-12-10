@@ -1,0 +1,21 @@
+{% from 'portal_components.html' import icon, empty_state, date_label %}
+<div data-unread="{{ unread }}">
+    <div class="panel-heading">
+        <h2>Request updates</h2>
+        {% if unread %}
+            <form method="post" action="{{ url_for('mark_notifications_read') }}"><button class="button button-secondary" type="submit">{{ icon('check') }} Mark all as read</button></form>
+        {% endif %}
+    </div>
+    {% for notification in notifications %}
+        <article class="notification-row{% if not notification.is_read %} is-unread{% endif %}">
+            <span class="metric-icon tone-accent">{{ icon('bell') }}</span>
+            <div>
+                <h3>{% if notification.request_id %}<a data-request-notification href="{{ url_for('student_request_details', request_id=notification.request_id) }}">{{ notification.title }}</a>{% else %}{{ notification.title }}{% endif %}</h3>
+                <p>{{ notification.message }}</p><small>{{ date_label(notification.created_at, '%b %d, %Y · %I:%M %p') }}</small>
+            </div>
+            {% if not notification.is_read %}<span class="status-pill status-unread">Unread</span>{% endif %}
+        </article>
+    {% else %}
+        {{ empty_state('No notifications', 'Updates about your requests will appear here.', 'bell') }}
+    {% endfor %}
+</div>

@@ -3,6 +3,7 @@ from flask import Flask, render_template, request, redirect, url_for, session
 from database import get_db_connection
 from werkzeug.security import check_password_hash, generate_password_hash
 import os
+import re
 from dotenv import load_dotenv
 import secrets
 from datetime import datetime, timedelta
@@ -812,6 +813,59 @@ def reset_password():
     return render_template("reset_password.html")
 
 
+def latest_request_notifications(notifications):
+    visible = []
+    seen_requests = set()
+
+    for notification in notifications:
+        request_id = None
+        if notification["title"] in ("Request Submitted", "Request Update", "New OJT message"):
+            match = re.match(r"(?:REQ-(\d+):|Your request #(\d+) )", notification["message"])
+            if match:
+                request_id = int(match.group(1) or match.group(2))
+
+        if request_id is not None:
+            if request_id in seen_requests:
+                continue
+            seen_requests.add(request_id)
+
+        notification["request_id"] = request_id
+        visible.append(notification)
+
+    return visible
+
+
+def save_request_notification(cursor, user_id, request_id, title, message):
+    # Call after locking or updating the request in the same transaction.
+    cursor.execute(
+        """
+        SELECT notification_id
+        FROM notifications
+        WHERE user_id = %s
+          AND title IN ('Request Submitted', 'Request Update', 'New OJT message')
+          AND (message LIKE %s OR message LIKE %s)
+        ORDER BY created_at DESC, notification_id DESC
+        LIMIT 1 FOR UPDATE
+        """,
+        (user_id, f"REQ-{request_id}:%", f"Your request #{request_id} %")
+    )
+    existing = cursor.fetchone()
+    if existing:
+        cursor.execute(
+            """
+            UPDATE notifications
+            SET title = %s, message = %s, is_read = FALSE, created_at = CURRENT_TIMESTAMP
+            WHERE notification_id = %s
+            """,
+            (title, message, existing["notification_id"])
+        )
+    else:
+        cursor.execute(
+            "INSERT INTO notifications (user_id, title, message) VALUES (%s, %s, %s)",
+            (user_id, title, message)
+        )
+
+
 # Student dashboard and technical-assistance request submission
 @app.route("/dashboard", methods=["GET", "POST"])
 def dashboard():
@@ -871,8 +925,6 @@ def dashboard():
                     description
                 )
             )
-            connection.commit()
-
             new_request_id = cursor.lastrowid
 
             cursor.execute(
@@ -890,16 +942,27 @@ def dashboard():
 
         cursor.execute(
             """
-            SELECT
-                request_id,
-                assistance_type,
-                building,
-                floor,
-                room,
-                description,
-                status,
-                created_at,
-                updated_at
+            SELECT notification_id, title, message, is_read, created_at
+            FROM notifications
+            WHERE user_id = %s
+            ORDER BY created_at DESC, notification_id DESC
+            """,
+            (session["user_id"],)
+        )
+
+        notifications = latest_request_notifications(cursor.fetchall())
+
+        unread_count = sum(1 for notification in notifications if not notification["is_read"])
+
+        if request.method == "GET" and request.args.get("view") == "notifications":
+            return render_template(
+                "request_notifications.html", notifications=notifications, unread=unread_count
+            ), 200, {"Cache-Control": "no-store"}
+
+        cursor.execute(
+            """
+            SELECT request_id, assistance_type, building, floor, room, description,
+                   status, created_at, updated_at
             FROM requests
             WHERE user_id = %s
             ORDER BY created_at DESC
@@ -907,20 +970,6 @@ def dashboard():
             (session["user_id"],)
         )
         student_requests = cursor.fetchall()
-
-        cursor.execute(
-            """
-            SELECT notification_id, title, message, is_read, created_at
-            FROM notifications
-            WHERE user_id = %s
-            ORDER BY created_at DESC
-            """,
-            (session["user_id"],)
-        )
-
-        notifications = cursor.fetchall()
-
-        unread_count = sum(1 for notification in notifications if not notification["is_read"])
 
         return render_template(
             "dashboard.html",
@@ -1027,6 +1076,14 @@ def cancel_request(request_id):
             AND status = 'Pending'
             """,
             (request_id, session["user_id"])
+        )
+        if cursor.rowcount != 1:
+            connection.rollback()
+            return "Request cannot be cancelled.", 409
+
+        save_request_notification(
+            cursor, session["user_id"], request_id, "Request Update",
+            f"Your request #{request_id} is now Cancelled."
         )
         connection.commit()
 
@@ -1308,17 +1365,10 @@ def update_request_status(request_id, action):
             connection.rollback()
             return "Request status could not be updated.", 409
 
-        cursor.execute(
-            """
-            INSERT INTO notifications (user_id, title, message)
-            VALUES (%s, %s, %s)
-            """,
-            (
-                student_request["user_id"],
-                "Request Update",
-                f"Your request #{request_id} was cancelled by the assigned OJT."
-                if action == "cancel" else f"Your request #{request_id} is now {new_status}."
-            )
+        save_request_notification(
+            cursor, student_request["user_id"], request_id, "Request Update",
+            f"Your request #{request_id} was cancelled by the assigned OJT."
+            if action == "cancel" else f"Your request #{request_id} is now {new_status}."
         )
 
         connection.commit()
@@ -1367,9 +1417,10 @@ def add_ojt_comment(request_id):
         # Check whether the request exists
         cursor.execute(
             """
-            SELECT request_id, assigned_to
+            SELECT request_id, user_id, assigned_to
             FROM requests
             WHERE request_id = %s
+            FOR UPDATE
             """,
             (request_id,)
         )
@@ -1390,6 +1441,11 @@ def add_ojt_comment(request_id):
             VALUES (%s, %s, %s)
             """,
             (request_id, session["user_id"], comment_text)
+        )
+
+        save_request_notification(
+            cursor, student_request["user_id"], request_id, "New OJT message",
+            f"Your request #{request_id} has a new message from OJT Support."
         )
 
         connection.commit()
@@ -1485,12 +1541,18 @@ def student_request_details(request_id):
             FROM comments c
             JOIN users u ON u.user_id = c.user_id
             WHERE c.request_id = %s
-            ORDER BY c.created_at ASC
+            ORDER BY c.created_at ASC, c.comment_id ASC
             """,
             (request_id,)
         )
 
         comments = cursor.fetchall()
+
+        if request.args.get("view") == "conversation":
+            return render_template(
+                "request_conversation.html", request=request_detail, comments=comments,
+                is_ojt=False
+            ), 200, {"Cache-Control": "no-store"}
 
         return render_template(
             "request_details.html",
@@ -1550,8 +1612,7 @@ def admin_dashboard():
 
         pending_users = cursor.fetchall()
 
-        cursor.execute("SELECT COUNT(*) AS total FROM users WHERE account_status = 'Pending'")
-        pending_count = cursor.fetchone()["total"]
+        pending_count = len(pending_users)
 
         cursor.execute("SELECT COUNT(*) AS total FROM users WHERE account_status = 'Approved'")
         approved_count = cursor.fetchone()["total"]
@@ -1587,6 +1648,17 @@ def admin_dashboard():
             connection.close()
 
 
+def count_pending_registrations(cursor):
+    cursor.execute(
+        """
+        SELECT COUNT(*) AS total
+        FROM users
+        WHERE account_status = 'Pending' AND requested_role IS NOT NULL
+        """
+    )
+    return cursor.fetchone()["total"]
+
+
 @app.route("/admin/pending")
 def admin_pending_accounts():
 
@@ -1617,6 +1689,7 @@ def admin_pending_accounts():
             page_title="Pending registrations",
             active_view="pending",
             users=users,
+            pending_count=len(users),
             empty_title="No pending registrations",
             empty_message="All registration requests have been reviewed."
         )
@@ -1663,6 +1736,7 @@ def admin_approved_accounts():
             page_title="Approved Accounts",
             active_view="approved",
             users=users,
+            pending_count=count_pending_registrations(cursor),
             empty_title="No approved accounts",
             empty_message="Approved accounts will appear here."
         )
@@ -1709,6 +1783,7 @@ def admin_rejected_accounts():
             page_title="Rejected Accounts",
             active_view="rejected",
             users=users,
+            pending_count=count_pending_registrations(cursor),
             empty_title="No rejected accounts",
             empty_message="Rejected registrations will appear here."
         )

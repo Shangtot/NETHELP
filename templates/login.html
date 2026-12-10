@@ -1,5 +1,6 @@
 {% extends 'auth.html' %}
 {% from 'portal_components.html' import icon %}
+{% from 'auth_fields.html' import password_toggle %}
 {% block title %}Login{% endblock %}
 {% block visual_copy %}
     <span class="support-badge">{{ icon('shield') }} Your campus support desk</span>
@@ -35,9 +36,7 @@
         <form action="{{ url_for('login') }}" method="POST" autocomplete="on">
             <label for="school_id">School ID <span aria-hidden="true">*</span></label>
             <div class="input-wrap">
-                <span class="input-icon input-icon-graduation" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" role="img"><path d="M2 9l10-5 10 5-10 5L2 9z"></path><path d="M6 11.5v4.2c2.8 2 9.2 2 12 0v-4.2M22 9v6"></path></svg>
-                </span>
+                <span class="input-icon">{{ icon('school') }}</span>
                 <input
                     type="text"
                     id="school_id"
@@ -45,7 +44,7 @@
                     inputmode="numeric"
                     pattern="[0-9]*"
                     maxlength="20"
-                    placeholder="7240381"
+                    placeholder="eg..7240381"
                     autocomplete="username"
                     required
                 >
@@ -53,9 +52,7 @@
 
             <label for="password">Password <span aria-hidden="true">*</span></label>
             <div class="input-wrap password-wrap">
-                <span class="input-icon input-icon-lock" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" role="img"><rect x="4" y="10" width="16" height="11" rx="3"></rect><path d="M8 10V7a4 4 0 018 0v3M12 14v3"></path></svg>
-                </span>
+                <span class="input-icon">{{ icon('lock') }}</span>
                 <input
                     type="password"
                     id="password"
@@ -64,9 +61,7 @@
                     autocomplete="current-password"
                     required
                 >
-                <button type="button" id="togglePassword" aria-label="Show password" title="Show password">
-                    <span class="eye-icon eye-open" aria-hidden="true"></span>
-                </button>
+                {{ password_toggle('password') }}
             </div>
 
             <div class="login-options">
@@ -83,24 +78,12 @@
         <div class="login-divider"><span>New to NETHELP?</span></div>
 
         <a class="create-account" href="{{ url_for('register') }}">Create an account</a>
-        <p class="login-help">Need help? Contact your school administrator.</p>
     </div>
 {% endblock %}
 {% block scripts %}
 <script>
-        const passwordInput = document.getElementById("password");
-        const toggleButton = document.getElementById("togglePassword");
-
         document.getElementById("school_id").addEventListener("input", function () {
             this.value = this.value.replace(/[^0-9]/g, "");
-        });
-
-        toggleButton.addEventListener("click", function () {
-            const isHidden = passwordInput.type === "password";
-            passwordInput.type = isHidden ? "text" : "password";
-            toggleButton.classList.toggle("is-hidden", !isHidden);
-            toggleButton.setAttribute("aria-label", isHidden ? "Hide password" : "Show password");
-            toggleButton.setAttribute("title", isHidden ? "Hide password" : "Show password");
         });
     </script>
 {% endblock %}

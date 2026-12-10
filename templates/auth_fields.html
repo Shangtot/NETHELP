@@ -1,0 +1,8 @@
+{% from 'portal_components.html' import icon %}
+
+{% macro password_toggle(field_id) -%}
+<button type="button" class="password-toggle" data-password-toggle="{{ field_id }}" aria-controls="{{ field_id }}" aria-label="Show password" title="Show password" hidden>
+    <span class="eye-visible">{{ icon('eye') }}</span>
+    <span class="eye-concealed">{{ icon('eye-off') }}</span>
+</button>
+{%- endmacro %}

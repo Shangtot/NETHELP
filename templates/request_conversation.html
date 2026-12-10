@@ -1,0 +1,9 @@
+{% from 'portal_components.html' import status_pill %}
+<div class="panel-heading">
+    <div>
+        <h3>Request #{{ request.request_id }} · {{ request.assistance_type }}</h3>
+        <p>{{ status_pill(request.status) }}{% if request.ojt_name %} · {{ request.ojt_name }}{% endif %}</p>
+    </div>
+</div>
+<h3 class="dialog-conversation-heading">Conversation</h3>
+{% include 'conversation_thread.html' %}

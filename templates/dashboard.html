@@ -165,21 +165,23 @@
     <div data-no-matches hidden>{{ empty_state('No matching requests', 'Try a different search or status filter.', 'search') }}</div>
 </section>
 
-<section class="panel" id="notifications" data-view="notifications" data-title="Notifications">
-    <div class="panel-heading">
-        <h2>Request updates</h2>
-        {% if unread %}
-            <form method="post" action="{{ url_for('mark_notifications_read') }}"><button class="button button-secondary" type="submit">{{ icon('check') }} Mark all as read</button></form>
-        {% endif %}
-    </div>
-    {% for notification in notifications %}
-        <article class="notification-row{% if not notification.is_read %} is-unread{% endif %}">
-            <span class="metric-icon tone-accent">{{ icon('bell') }}</span>
-            <div><h3>{{ notification.title }}</h3><p>{{ notification.message }}</p><small>{{ date_label(notification.created_at, '%b %d, %Y · %I:%M %p') }}</small></div>
-            {% if not notification.is_read %}<span class="status-pill status-unread">Unread</span>{% endif %}
-        </article>
-    {% else %}
-        {{ empty_state('No notifications', 'Updates about your requests will appear here.', 'bell') }}
-    {% endfor %}
+<section class="panel" id="notifications" data-view="notifications" data-title="Notifications"
+    data-notifications-url="{{ url_for('dashboard', view='notifications') }}">
+    {% include 'request_notifications.html' %}
 </section>
+
+<dialog class="request-dialog" aria-labelledby="request-dialog-title" data-request-dialog>
+    <div class="panel-heading">
+        <h2 id="request-dialog-title">Request update</h2>
+        <form method="dialog"><button class="button button-secondary" autofocus>Close</button></form>
+    </div>
+    <p class="dialog-status" role="status" data-dialog-status hidden></p>
+    <div class="dialog-conversation" data-dialog-conversation></div>
+    <form class="conversation-form" data-dialog-reply hidden>
+        <label class="field-label" for="dialog-reply">Your message</label>
+        <textarea id="dialog-reply" name="comment_text" rows="2" placeholder="Write a message" required></textarea>
+        <button class="button" type="submit">Send message {{ icon('arrow') }}</button>
+    </form>
+</dialog>
+<script src="{{ url_for('static', filename='js/request_notifications.js') }}" defer></script>
 {% endblock %}

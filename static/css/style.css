@@ -427,6 +427,20 @@ body.login-page .register-card form > label {
     background: #f2f4f7;
 }
 
+.password-wrap .password-toggle[hidden],
+.password-toggle .eye-visible,
+.password-toggle.password-shown .eye-concealed {
+    display: none;
+}
+
+.password-toggle.password-shown .eye-visible {
+    display: block;
+}
+
+.password-toggle svg {
+    display: block;
+}
+
 .eye-icon {
     position: relative;
     width: 18px;
@@ -655,6 +669,41 @@ body.login-page .register-card form > label {
     font-variant-numeric: tabular-nums;
     border-color: #d0d5dd;
 }
+
+.otp-field { text-align: center; }
+.otp-entry { position: relative; width: min(100%, 20rem); margin: 8px auto 0; }
+.otp-slots { display: none; }
+.otp-boxes-ready .otp-slots {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: clamp(4px, 1.5vw, 8px);
+}
+.otp-slots span {
+    display: grid;
+    place-items: center;
+    min-height: 46px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--ink);
+    font-size: 18px;
+    font-weight: 700;
+}
+.otp-entry:focus-within .otp-current {
+    border-color: var(--brand);
+    background: var(--brand-soft);
+}
+.login-page .otp-boxes-ready .otp-code {
+    position: absolute;
+    inset: 0;
+    max-width: none;
+    height: 100%;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    color: transparent;
+    caret-color: transparent;
+}
+.otp-boxes-ready .otp-code::selection { color: transparent; background: transparent; }
 
 .login-page .auth-text-button {
     color: #8d2630;

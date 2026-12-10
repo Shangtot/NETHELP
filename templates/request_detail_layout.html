@@ -27,19 +27,7 @@
 
         <section class="panel">
             <div class="panel-heading"><h2>Conversation</h2></div>
-            {% if comments %}
-                <div class="conversation-thread">
-                    {% for comment in comments %}
-                        {% set from_support = comment.role == 'ojt' %}
-                        <article class="conversation-message{% if from_support == is_ojt %} from-self{% endif %}">
-                            <div class="message-meta"><strong>{{ comment.full_name }}</strong>{% if from_support %}<span>OJT Support</span>{% endif %}{{ date_label(comment.created_at, '%b %d, %Y · %I:%M %p') }}</div>
-                            <p>{{ comment.comment_text }}</p>
-                        </article>
-                    {% endfor %}
-                </div>
-            {% else %}
-                {{ empty_state('No messages yet', '', 'message') }}
-            {% endif %}
+            {% include 'conversation_thread.html' %}
             {% if comment_url %}
                 <form class="conversation-form" method="post" action="{{ comment_url }}">
                     <label class="field-label" for="comment-text">Your message</label>
