@@ -9,6 +9,9 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
     <script src="{{ url_for('static', filename='js/portal.js') }}" defer></script>
+    {% if portal_role in ['requester', 'ojt'] %}
+        <script src="{{ url_for('static', filename='js/request_alerts.js') }}" defer></script>
+    {% endif %}
 </head>
 <body class="portal portal-{{ portal_role }}">
     <a class="skip-link" href="#portal-main">Skip to content</a>
@@ -43,11 +46,17 @@
                 <span class="avatar" aria-hidden="true">{{ initials(account_name) }}</span>
                 <span><strong>{{ account_name }}</strong><small>{{ {'requester': 'Requester', 'ojt': 'OJT Support', 'admin': 'Administrator'}[portal_role] }}</small></span>
             </div>
+            {% if portal_role in ['requester', 'ojt'] %}
+                <button type="button" class="logout-link desktop-alerts-button" data-desktop-alerts hidden>{{ icon('bell') }} <span>Enable desktop alerts</span></button>
+            {% endif %}
             <a class="logout-link" href="{{ url_for('logout') }}">{{ icon('logout') }} Logout</a>
         </div>
     </aside>
     <main id="portal-main" class="portal-main" tabindex="-1" {% if switchable %}data-default-view="{{ active }}"{% endif %}>
         {% block content %}{% endblock %}
     </main>
+    {% if portal_role in ['requester', 'ojt'] %}
+        <div class="request-alerts" data-request-alerts="{{ url_for('request_alerts') }}" data-role="{{ portal_role }}" aria-live="polite" aria-atomic="false"></div>
+    {% endif %}
 </body>
 </html>

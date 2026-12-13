@@ -4,7 +4,7 @@
 {% block content %}
 <a class="text-link" href="{{ back_url }}">{{ icon('back') }} Back to {{ back_label }}</a>
 {% set is_ojt = portal_role == 'ojt' %}
-<div class="portal-topbar detail-heading">
+<div class="portal-topbar detail-heading" id="request-detail-heading" data-live-view>
     <div>
         <div class="detail-title"><h1>Request #{{ request.request_id }}</h1>{{ status_pill(request.status) }}</div>
         <p>{{ request.assistance_type }} · Submitted {{ date_label(request.created_at) }}</p>
@@ -27,7 +27,9 @@
 
         <section class="panel">
             <div class="panel-heading"><h2>Conversation</h2></div>
-            {% include 'conversation_thread.html' %}
+            <div id="request-detail-thread" data-live-view>
+                {% include 'conversation_thread.html' %}
+            </div>
             {% if comment_url %}
                 <form class="conversation-form" method="post" action="{{ comment_url }}">
                     <label class="field-label" for="comment-text">Your message</label>

@@ -90,6 +90,7 @@ replyForm.addEventListener('submit', async event => {
 requestDialog.addEventListener('close', () => {
     openRequest = undefined;
     opener?.focus();
+    checkRequesterUpdates();
 });
 
 async function refreshNotifications() {
@@ -114,11 +115,11 @@ async function refreshNotifications() {
 }
 
 let refreshingNotifications = false;
-window.setInterval(async () => {
-    if (document.hidden) return;
+async function checkRequesterUpdates() {
     if (openRequest) {
         refreshConversation(openRequest);
-    } else if (!refreshingNotifications) {
+    }
+    if (!refreshingNotifications) {
         refreshingNotifications = true;
         try {
             await refreshNotifications();
@@ -128,4 +129,9 @@ window.setInterval(async () => {
             refreshingNotifications = false;
         }
     }
-}, 6000);
+}
+window.addEventListener('request-updates', checkRequesterUpdates);
+window.setInterval(checkRequesterUpdates, 10000);
+window.setInterval(() => {
+    if (openRequest) refreshConversation(openRequest);
+}, 2000);

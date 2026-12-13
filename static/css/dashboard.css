@@ -72,6 +72,31 @@ body.portal {
 .account-profile strong { font-size: clamp(10px, 1.15vw, 14px); overflow-wrap: anywhere; }
 .avatar { width: clamp(26px, 3vw, 38px); aspect-ratio: 1; border-radius: 50%; background: var(--avatar); color: var(--sidebar); font-size: 11px; }
 .logout-link { border: 1px solid #ffffff33; }
+.desktop-alerts-button { margin-bottom: 6px; width: 100%; color: inherit; background: transparent; }
+.desktop-alerts-button span { text-align: start; }
+.request-alerts {
+    position: fixed;
+    z-index: 5;
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(12px, env(safe-area-inset-bottom));
+    display: grid;
+    gap: 8px;
+    width: min(20rem, calc(100% - 24px));
+}
+.portal .request-alert {
+    display: grid;
+    gap: 3px;
+    padding: 11px 14px;
+    border: 1px solid var(--line);
+    border-inline-start: 4px solid var(--accent);
+    border-radius: 9px;
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: 0 5px 18px #30101a26;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+.request-alert span { color: var(--muted); font-size: 13px; }
 
 .portal main.portal-main {
     width: 100%;
@@ -221,6 +246,11 @@ body.portal {
 .filter-tools select { width: auto; font-size: 16px; }
 .search-field { display: flex; align-items: center; gap: 7px; max-width: 100%; padding-left: 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); }
 .search-field input { border: 0; }
+#pending .search-field { width: 220px; }
+#pending .search-field input { font-size: 13px; }
+#pending .pending-page-title { padding-bottom: 0; }
+#pending .pending-page-title h1 { font-size: clamp(18px, 1.85vw, 28px); line-height: 1.2; }
+#pending .pending-page-title + .panel-heading { padding-top: 8px; }
 .request-form { gap: 22px; padding: 0 clamp(13px, 1.85vw, 24px) 20px; }
 .request-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .request-form legend, .field-label, .location-grid label { font-weight: 700; }
@@ -261,6 +291,8 @@ body.portal {
 .request-dialog .conversation-form { padding-top: 10px; border-top: 1px solid var(--line); }
 
 .ojt-overview-grid, .detail-grid { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); align-items: start; gap: clamp(12px, 1.7vw, 22px); }
+.ojt-overview-grid .portal-topbar h2 { font-size: clamp(18px, 1.85vw, 28px); line-height: 1.2; }
+.ojt-overview-grid .panel-heading h3 { font-size: 16px; }
 .stack { display: grid; min-width: 0; gap: 16px; }
 .queue-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 13px clamp(13px, 1.85vw, 24px); border-top: 1px solid var(--line); }
 .queue-row small { display: block; color: var(--muted); overflow-wrap: anywhere; }
@@ -331,6 +363,7 @@ body.portal {
     .location-grid { grid-template-columns: minmax(0, 1fr); }
     .filter-tools { width: 100%; }
     .filter-tools .search-field { flex: 1 1 150px; }
+    #pending .search-field input { font-size: 16px; }
     .portal-table-wrap, .recent-panel .portal-table-wrap { margin: 0; padding: 0 12px 12px; overflow-x: visible; }
     .portal .portal-table, .portal-table tbody { display: block; min-width: 0; }
     .portal-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

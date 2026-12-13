@@ -7,7 +7,7 @@
 {% block title %}{{ page_title }}{% endblock %}
 
 {% block content %}
-<div class="portal-topbar"><div><h1>{{ page_title }}</h1><p data-current-date></p></div></div>
+<div class="portal-topbar"><h1>{{ page_title }}</h1></div>
 <section class="panel">
     <div class="panel-heading">
         <h2>{{ {'pending': 'Registration queue', 'approved': 'Account directory', 'rejected': 'Rejected registrations'}[active_view] }}</h2>

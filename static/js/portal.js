@@ -17,7 +17,7 @@ if (workspace) {
             if (link.dataset.viewLink === key) link.setAttribute('aria-current', 'page');
             else link.removeAttribute('aria-current');
         });
-        title.textContent = view.dataset.title;
+        if (title) title.textContent = view.dataset.title;
         document.title = `${view.dataset.title} · NETHELP`;
     }
 
@@ -30,13 +30,7 @@ if (workspace) {
     });
 }
 
-document.querySelectorAll('[data-current-date]').forEach(element => {
-    element.textContent = new Intl.DateTimeFormat('en-US', {
-        timeZone: 'Asia/Singapore', weekday: 'long', month: 'long', day: 'numeric'
-    }).format(new Date());
-});
-
-document.querySelectorAll('[data-filter-list]').forEach(list => {
+function setupRequestFilters(list) {
     const search = list.querySelector('input[type="search"]');
     const status = list.querySelector('[data-status-filter]');
     const rows = [...list.querySelectorAll('[data-filter-row]')];
@@ -59,7 +53,57 @@ document.querySelectorAll('[data-filter-list]').forEach(list => {
     search.addEventListener('input', filterList);
     status?.addEventListener('change', filterList);
     filterList();
-});
+}
+
+document.querySelectorAll('[data-filter-list]').forEach(setupRequestFilters);
+
+let refreshingViews = false;
+let viewsNeedRefresh = false;
+async function refreshLiveViews() {
+    const liveViews = document.querySelectorAll('[data-live-view]');
+    if (!liveViews.length) return;
+    if (refreshingViews) {
+        viewsNeedRefresh = true;
+        return;
+    }
+    refreshingViews = true;
+    try {
+        const response = await fetch(window.location.pathname, {cache: 'no-store', redirect: 'error'});
+        if (!response.ok) return;
+        const nextPage = new DOMParser().parseFromString(await response.text(), 'text/html');
+        for (const view of liveViews) {
+            const next = nextPage.getElementById(view.id);
+            if (!next || !next.matches('[data-live-view]')) continue;
+            const fields = ['input[type="search"]', '[data-status-filter]'];
+            const focused = document.activeElement;
+            const focusedField = fields.find(selector => view.querySelector(selector) === focused);
+            const fieldValues = fields.map(selector => view.querySelector(selector)?.value);
+            view.replaceChildren(...next.childNodes);
+            view.toggleAttribute('data-filter-list', next.hasAttribute('data-filter-list'));
+            fields.forEach((selector, index) => {
+                const field = view.querySelector(selector);
+                if (field && fieldValues[index] !== undefined) field.value = fieldValues[index];
+            });
+            if (view.hasAttribute('data-filter-list')) setupRequestFilters(view);
+            if (focusedField) view.querySelector(focusedField)?.focus({preventScroll: true});
+        }
+        for (const key of ['pending', 'assigned']) {
+            const selector = `[data-view-link="${key}"] b`;
+            const badge = document.querySelector(selector);
+            const nextBadge = nextPage.querySelector(selector);
+            if (badge && nextBadge) badge.textContent = nextBadge.textContent;
+        }
+    } catch {
+        // A later update can refresh a temporarily unavailable view.
+    } finally {
+        refreshingViews = false;
+        if (viewsNeedRefresh) {
+            viewsNeedRefresh = false;
+            refreshLiveViews();
+        }
+    }
+}
+window.addEventListener('request-updates', refreshLiveViews);
 
 const requestForm = document.querySelector('[data-request-form]');
 if (requestForm) {

@@ -1,5 +1,5 @@
 
-from flask import Flask, render_template, request, redirect, url_for, session
+from flask import Flask, jsonify, render_template, request, redirect, url_for, session
 from database import get_db_connection
 from werkzeug.security import check_password_hash, generate_password_hash
 import os
@@ -864,6 +864,36 @@ def save_request_notification(cursor, user_id, request_id, title, message):
             "INSERT INTO notifications (user_id, title, message) VALUES (%s, %s, %s)",
             (user_id, title, message)
         )
+
+
+@app.get("/request-alerts")
+def request_alerts():
+    role = session.get("role")
+    if "user_id" not in session or role not in ("student", "instructor", "ojt"):
+        return "", 403
+
+    is_ojt = role == "ojt"
+    with get_db_connection() as connection, connection.cursor(dictionary=True) as cursor:
+        visibility = "(r.status = 'Pending' OR r.assigned_to = %s)" if is_ojt else "r.user_id = %s"
+        cursor.execute(
+            f"""
+            SELECT r.request_id, r.status, r.assistance_type, r.assigned_to,
+                   (SELECT MAX(c.comment_id)
+                    FROM comments c
+                    WHERE c.request_id = r.request_id AND c.user_id =
+                        CASE WHEN %s THEN r.user_id ELSE r.assigned_to END) AS message_id
+            FROM requests r
+            WHERE {visibility}
+            ORDER BY r.request_id
+            """,
+            (is_ojt, session["user_id"])
+        )
+        requests = cursor.fetchall()
+
+    detail_route = "ojt_request_detail" if is_ojt else "student_request_details"
+    for item in requests:
+        item["url"] = url_for(detail_route, request_id=item["request_id"])
+    return jsonify(requests), 200, {"Cache-Control": "no-store"}
 
 
 # Student dashboard and technical-assistance request submission

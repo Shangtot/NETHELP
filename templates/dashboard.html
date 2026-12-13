@@ -48,7 +48,6 @@
 <div class="portal-topbar">
     <div>
         <h1 data-view-title>{{ 'Submit Request' if error else 'Dashboard' }}</h1>
-        <p data-current-date></p>
     </div>
 </div>
 
@@ -58,7 +57,7 @@
     </div>
 {% endif %}
 
-<div class="workspace-view" id="dashboard" data-view="dashboard" data-title="Dashboard">
+<div class="workspace-view" id="dashboard" data-view="dashboard" data-title="Dashboard" data-live-view>
     <section class="requester-banner">
         <div>
             <p class="welcome-label">Welcome back</p>
@@ -143,7 +142,7 @@
     </form>
 </section>
 
-<section class="panel" id="my-requests" data-view="my-requests" data-title="My Requests" {% if requests %}data-filter-list{% endif %}>
+<section class="panel" id="my-requests" data-view="my-requests" data-title="My Requests" data-live-view {% if requests %}data-filter-list{% endif %}>
     <div class="panel-heading">
         <h2>All requests</h2>
         {% if requests %}
