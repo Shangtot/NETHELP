@@ -31,7 +31,7 @@
             {% elif portal_role == 'ojt' %}
                 {{ nav_link('Dashboard', 'dashboard', home ~ '#dashboard', 'dashboard', active, switchable=switchable) }}
                 {{ nav_link('Pending Requests', 'clock', home ~ '#pending', 'pending', active, waiting_count|default(none), switchable) }}
-                {{ nav_link('My Assigned Requests', 'list', home ~ '#assigned', 'assigned', active, assigned_count|default(none), switchable) }}
+                {{ nav_link('My Assigned', 'list', home ~ '#assigned', 'assigned', active, assigned_count|default(none), switchable) }}
                 {{ nav_link('Request History', 'history', home ~ '#history', 'history', active, switchable=switchable) }}
             {% else %}
                 {{ nav_link('Dashboard', 'dashboard', home, 'dashboard', active) }}

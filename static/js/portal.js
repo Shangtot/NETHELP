@@ -5,6 +5,7 @@ const views = new Map(
 
 if (workspace) {
     const title = document.querySelector('[data-view-title]');
+    const titleBar = document.querySelector('[data-view-topbar]');
     const links = document.querySelectorAll('[data-view-link]');
 
     function showView() {
@@ -18,6 +19,7 @@ if (workspace) {
             else link.removeAttribute('aria-current');
         });
         if (title) title.textContent = view.dataset.title;
+        titleBar?.toggleAttribute('hidden', view.hasAttribute('data-title-in-view'));
         document.title = `${view.dataset.title} · NETHELP`;
     }
 
@@ -33,15 +35,19 @@ if (workspace) {
 function setupRequestFilters(list) {
     const search = list.querySelector('input[type="search"]');
     const status = list.querySelector('[data-status-filter]');
+    const statusOptions = [...list.querySelectorAll('[data-status-option]')];
     const rows = [...list.querySelectorAll('[data-filter-row]')];
     const visibleCount = list.querySelector('[data-visible-count]');
     const noMatches = list.querySelector('[data-no-matches]');
+    const sort = list.querySelector('[data-sort-order]');
+    const sortRows = list.querySelector('[data-sort-rows]');
 
     function filterList() {
         const query = search.value.trim().toLowerCase();
+        const selectedStatus = status?.value || statusOptions.find(option => option.checked)?.value;
         let count = 0;
         rows.forEach(row => {
-            const matchesStatus = !status || !status.value || row.dataset.status === status.value;
+            const matchesStatus = !selectedStatus || row.dataset.status === selectedStatus;
             const searchText = row.dataset.search || row.textContent;
             row.hidden = !matchesStatus || !searchText.toLowerCase().includes(query);
             if (!row.hidden) count += 1;
@@ -52,6 +58,17 @@ function setupRequestFilters(list) {
 
     search.addEventListener('input', filterList);
     status?.addEventListener('change', filterList);
+    statusOptions.forEach(option => option.addEventListener('change', filterList));
+    if (sort && sortRows) {
+        const datedRows = rows.filter(row => !row.hasAttribute('data-unknown-date'));
+        const unknownRows = rows.filter(row => row.hasAttribute('data-unknown-date'));
+        function applySort() {
+            const sorted = sort.value === 'newest' ? [...datedRows].reverse() : datedRows;
+            sortRows.append(...sorted, ...unknownRows);
+        }
+        sort.addEventListener('change', applySort);
+        if (sort.value === 'newest') applySort();
+    }
     filterList();
 }
 
@@ -74,19 +91,38 @@ async function refreshLiveViews() {
         for (const view of liveViews) {
             const next = nextPage.getElementById(view.id);
             if (!next || !next.matches('[data-live-view]')) continue;
-            const fields = ['input[type="search"]', '[data-status-filter]'];
+            const fields = ['input[type="search"]', '[data-status-filter]', '[data-sort-order]'];
             const focused = document.activeElement;
             const focusedField = fields.find(selector => view.querySelector(selector) === focused);
             const fieldValues = fields.map(selector => view.querySelector(selector)?.value);
+            const checkedStatus = view.querySelector('[data-status-option]:checked')?.value;
+            const focusedStatus = view.contains(focused) && focused.matches('[data-status-option]') ? focused.value : undefined;
+            const historyAlerts = view.querySelector('[data-history-alerts]');
+            const focusInAlerts = historyAlerts?.contains(focused);
+            if (historyAlerts) next.querySelector('[data-history-alerts]')?.replaceWith(historyAlerts);
+            let focusInCancel = false;
+            for (const form of view.querySelectorAll('.cancel-request-control[open]')) {
+                const replacement = next.querySelector(`[id="${form.id}"]`);
+                if (replacement) {
+                    focusInCancel ||= form.contains(focused);
+                    replacement.replaceWith(form);
+                }
+            }
             view.replaceChildren(...next.childNodes);
             view.toggleAttribute('data-filter-list', next.hasAttribute('data-filter-list'));
             fields.forEach((selector, index) => {
                 const field = view.querySelector(selector);
                 if (field && fieldValues[index] !== undefined) field.value = fieldValues[index];
             });
+            for (const option of view.querySelectorAll('[data-status-option]')) {
+                if (option.value === checkedStatus) option.checked = true;
+                if (option.value === focusedStatus) option.focus({preventScroll: true});
+            }
             if (view.hasAttribute('data-filter-list')) setupRequestFilters(view);
             if (focusedField) view.querySelector(focusedField)?.focus({preventScroll: true});
+            if (focusInAlerts || focusInCancel) focused.focus({preventScroll: true});
         }
+        positionCancelDropdown();
         for (const key of ['pending', 'assigned']) {
             const selector = `[data-view-link="${key}"] b`;
             const badge = document.querySelector(selector);
@@ -104,6 +140,61 @@ async function refreshLiveViews() {
     }
 }
 window.addEventListener('request-updates', refreshLiveViews);
+
+function positionCancelDropdown() {
+    const dropdown = document.querySelector('.cancel-request-dropdown[open]');
+    if (!dropdown) return;
+    const anchor = dropdown.querySelector('summary').getBoundingClientRect();
+    if (!anchor.width || anchor.bottom < 0 || anchor.top > window.innerHeight) {
+        dropdown.open = false;
+        return;
+    }
+    const form = dropdown.querySelector('form');
+    const margin = 12;
+    const gap = 6;
+    const below = anchor.bottom + gap;
+    const above = anchor.top - form.offsetHeight - gap;
+    const maxTop = Math.max(margin, window.innerHeight - form.offsetHeight - margin);
+    const top = below <= maxTop ? below : Math.max(margin, Math.min(above, maxTop));
+    const left = Math.max(margin, Math.min(anchor.right - form.offsetWidth, window.innerWidth - form.offsetWidth - margin));
+    form.style.inset = `${top}px auto auto ${left}px`;
+}
+
+document.addEventListener('toggle', event => {
+    if (event.target.matches('.cancel-request-dropdown[open]')) positionCancelDropdown();
+}, true);
+document.addEventListener('click', event => {
+    const open = document.querySelector('.cancel-request-dropdown[open]');
+    if (open && !open.contains(event.target)) open.open = false;
+});
+window.addEventListener('resize', positionCancelDropdown);
+window.addEventListener('scroll', positionCancelDropdown, {capture: true, passive: true});
+
+document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+        const dropdown = event.target.closest('.cancel-request-dropdown[open]');
+        if (dropdown) {
+            dropdown.open = false;
+            dropdown.querySelector('summary').focus();
+        }
+    }
+    if (!['Enter', 'ArrowDown'].includes(event.key) || event.shiftKey || event.ctrlKey || event.altKey ||
+        event.metaKey || event.isComposing || event.keyCode === 229) return;
+    const input = event.target.closest('.conversation-form textarea[name="comment_text"]');
+    if (!input) return;
+
+    event.preventDefault();
+    if (event.repeat || input.readOnly || input.disabled) return;
+    if (event.key === 'ArrowDown') {
+        input.setRangeText('\n', input.selectionStart, input.selectionEnd, 'end');
+        return;
+    }
+
+    const send = input.form.querySelector('button[type="submit"]');
+    if (!send.disabled && input.value.trim()) {
+        input.form.requestSubmit(send);
+    }
+});
 
 const requestForm = document.querySelector('[data-request-form]');
 if (requestForm) {

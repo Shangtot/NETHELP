@@ -1,94 +1,66 @@
 {% extends 'portal.html' %}
-{% from 'portal_components.html' import icon, metric, status_pill, empty_state, date_label %}
+{% from 'portal_components.html' import metric, status_pill, empty_state, date_label %}
 {% set portal_role = 'ojt' %}
 {% set active = 'dashboard' %}
 {% set switchable = true %}
 
-{% macro queue_rows(items, actions=false, history=false) %}
+{% macro preview_rows(items, pending=false) %}
     {% for item in items %}
-        <article class="queue-row" data-filter-row data-status="{{ item.status }}" data-search="REQ-{{ item.request_id }} {{ item.assistance_type }} {{ item.student_name }} {{ item.building }} {{ item.floor }} {{ item.room }} {{ item.status }}">
+        {% set details = url_for('ojt_request_detail', request_id=item.request_id) %}
+        {% set room = item.room|trim %}
+        {% set location = ('Room ' if room.isdigit() else '') ~ room ~ ' · ' ~ item.building ~ ', ' ~ item.floor %}
+        <article class="queue-row">
             <div>
-                <strong>{{ item.assistance_type }}</strong>
-                <small>REQ-{{ item.request_id }} · {{ item.student_name }}{% if history %} · Closed {{ date_label(item.updated_at, '%b %d, %Y · %I:%M %p') }}{% else %} · {{ date_label(item.created_at) }}{% endif %}</small>
-                <small>{{ item.building }}, {{ item.floor }}, {{ item.room }}</small>
-                {% if actions %}{{ status_pill(item.status) }}{% endif %}
+                <strong>{% if pending %}{{ location }}{% else %}<a class="active-work-link" href="{{ details }}">{{ location }}</a>{% endif %}</strong>
+                <small>{{ item.assistance_type }} · REQ-{{ item.request_id }}{% if pending %} · {{ item.student_name }}{% if item.created_at %} · {{ date_label(item.created_at, '%b %d') }}{% endif %}{% endif %}</small>
             </div>
-            <div class="inline-actions">
-                <a class="button button-secondary" href="{{ url_for('ojt_request_detail', request_id=item.request_id) }}">View details</a>
-                {% if actions and item.status == 'Pending' %}
-                    <form method="post" action="{{ url_for('update_request_status', request_id=item.request_id, action='accept') }}"><button class="button" type="submit">Accept request</button></form>
-                {% endif %}
-            </div>
+            {% if pending %}
+                <a class="button button-secondary" href="{{ details }}" aria-label="View details for request {{ item.request_id }}">View details</a>
+            {% else %}
+                {{ status_pill(item.status) }}
+            {% endif %}
         </article>
     {% else %}
-        {{ empty_state('No completed or cancelled requests yet' if history else 'No requests in this queue', '', 'check') }}
+        {{ empty_state('No requests waiting for support' if pending else 'No active assignments', '', 'check') }}
     {% endfor %}
 {% endmacro %}
 
 {% block content %}
 <div class="workspace-view" id="dashboard" data-view="dashboard" data-title="Dashboard" data-live-view>
-    <section class="operations-banner">
+    <section class="operations-banner workspace-banner">
         <div>
-            <h2>Good day, {{ full_name.split()|first|default('there') }}.</h2>
-            <p>{% if waiting_count == 1 %}1 request is waiting for support.{% else %}{{ waiting_count }} requests are waiting for support.{% endif %}</p>
+            <h1>Good day, {{ full_name.split()|first|default('there') }}.</h1>
+            <p>
+                {% if dashboard_date %}<time datetime="{{ dashboard_date.isoformat() }}">{{ dashboard_date.strftime('%A, %B') }} {{ dashboard_date.day }}</time> · {% endif %}
+                {% if longest_wait == 'Just now' %}Oldest request arrived just now
+                {% elif longest_wait %}Oldest request has waited {{ longest_wait }}
+                {% elif waiting_count %}{{ waiting_count }} waiting for support
+                {% else %}No requests waiting for support{% endif %}
+            </p>
         </div>
-        <a class="button button-inverted" href="#pending">Open pending queue {{ icon('arrow') }}</a>
+        <a class="button button-inverted" href="#pending">Open pending queue</a>
     </section>
     <section class="metrics-grid" aria-label="Support workload">
         {{ metric('Waiting', waiting_count, 'clock', 'yellow') }}
-        {{ metric('My assigned', assigned_count, 'user', 'accent') }}
-        {{ metric('In progress', in_progress_count, 'progress', 'accent') }}
-        {{ metric('Completed', completed_count, 'check', 'yellow') }}
+        {{ metric('Accepted', assigned_count - in_progress_count, 'user', 'accent') }}
+        {{ metric('In progress', in_progress_count, 'progress', 'blue') }}
+        {{ metric('Completed', completed_count, 'check', 'green') }}
     </section>
     <div class="ojt-overview-grid">
-        <section aria-labelledby="pending-preview-heading">
-            <div class="portal-topbar"><h2 id="pending-preview-heading">Pending Requests</h2></div>
-            <div class="panel">
-                <div class="panel-heading">
-                    <h3>Waiting for support</h3>
-                    <a class="text-link" href="#pending">View queue {{ icon('arrow') }}</a>
-                </div>
-                {{ queue_rows(pending_requests[:3]) }}
-            </div>
+        <section class="panel">
+            <div class="panel-heading"><h2>Waiting for support</h2></div>
+            {{ preview_rows(pending_requests[:3], pending=true) }}
         </section>
         <section class="panel">
-            <div class="panel-heading"><h2>My active workload</h2><a class="text-link" href="#assigned">Open list {{ icon('arrow') }}</a></div>
-            <dl class="workload-list">
-                <div><dt>Accepted</dt><dd>{{ assigned_count - in_progress_count }}</dd></div>
-                <div><dt>In progress</dt><dd>{{ in_progress_count }}</dd></div>
-            </dl>
+            <div class="panel-heading"><h2>My active work</h2><a class="text-link" href="#assigned">Open list</a></div>
+            {{ preview_rows(assigned_requests[:3]) }}
         </section>
     </div>
 </div>
 
-{% for key, heading, items, placeholder, panel_title in [
-    ('pending', 'Pending Requests', pending_requests, 'Search pending request', 'Waiting for support'),
-    ('assigned', 'My Assigned Requests', assigned_requests, 'Search assigned requests', 'Active assignments'),
-    ('history', 'Request History', request_history, 'Search request history', 'Completed and cancelled requests')
-] %}
-    {% set show_search = key == 'pending' or items %}
-    <div id="{{ key }}" data-view="{{ key }}" data-title="{{ heading }}" data-live-view {% if show_search %}data-filter-list{% endif %}>
-        {% if key != 'pending' %}<div class="portal-topbar"><h1>{{ heading }}</h1></div>{% endif %}
-        <section class="panel">
-            {% if key == 'pending' %}<div class="panel-heading pending-page-title"><h1>{{ heading }}</h1></div>{% endif %}
-            <div class="panel-heading">
-                <h2>{{ panel_title }}</h2>
-                {% if show_search %}
-                    <div class="filter-tools">
-                        <label class="search-field">{{ icon('search') }}<input type="search" placeholder="{{ placeholder }}" aria-label="{{ placeholder }}"></label>
-                        {% if key == 'history' %}
-                            <select aria-label="Filter request history by status" data-status-filter>
-                                <option value="">All statuses</option>
-                                <option>Cancelled</option>
-                                <option>Completed</option>
-                            </select>
-                        {% endif %}
-                    </div>
-                {% endif %}
-            </div>
-            {{ queue_rows(items, true, history=key == 'history') }}
-            <div data-no-matches hidden>{{ empty_state('No matching requests', 'Try a different search.', 'search') }}</div>
-        </section>
-    </div>
-{% endfor %}
+{% include 'ojt_pending_requests.html' %}
+
+{% include 'ojt_assigned_requests.html' %}
+
+{% include 'ojt_request_history.html' %}
 {% endblock %}

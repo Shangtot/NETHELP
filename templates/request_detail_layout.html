@@ -1,81 +1,101 @@
 {% extends 'portal.html' %}
-{% from 'portal_components.html' import icon, status_pill, empty_state, date_label %}
+{% from 'portal_components.html' import icon, status_pill, date_label, message_fields %}
+{% set is_ojt = portal_role == 'ojt' %}
+{% set is_closed = request.status in ['Cancelled', 'Completed'] %}
+{% set room = request.room|trim %}
 {% block title %}Request #{{ request.request_id }}{% endblock %}
+
+{% macro reply_form(action) %}
+<form class="conversation-form request-reply-form" method="post" action="{{ action }}">
+    {{ message_fields() }}
+</form>
+{% endmacro %}
+
 {% block content %}
 <a class="text-link" href="{{ back_url }}">{{ icon('back') }} Back to {{ back_label }}</a>
-{% set is_ojt = portal_role == 'ojt' %}
-<div class="portal-topbar detail-heading" id="request-detail-heading" data-live-view>
+
+<div class="portal-topbar detail-heading request-detail-heading" id="request-detail-heading" data-live-view>
     <div>
-        <div class="detail-title"><h1>Request #{{ request.request_id }}</h1>{{ status_pill(request.status) }}</div>
-        <p>{{ request.assistance_type }} · Submitted {{ date_label(request.created_at) }}</p>
+        <div class="detail-title">
+            <h1>{{ 'Room ' if room.isdigit() else '' }}{{ room }} · {{ request.assistance_type }}</h1>
+            {{ status_pill(request.status) }}
+        </div>
+        <p>REQ-{{ request.request_id }} · {{ request.building }}, {{ request.floor }}
+            {% if request.created_at %} · Submitted {{ date_label(request.created_at, '%b %d') }}{% endif %}
+            {% if request.updated_at and (is_closed or request.updated_at != request.created_at) %}
+                · {{ request.status if is_closed else 'Updated' }} {{ date_label(request.updated_at, '%b %d') }}
+            {% endif %}
+        </p>
     </div>
+
     {% block request_action %}{% endblock %}
 </div>
 
-<div class="detail-grid">
+<div class="detail-grid request-detail-grid">
     <div class="stack">
-        <section class="panel">
-            <div class="panel-heading"><h2>Request information</h2></div>
-            <dl class="detail-fields">
+        <section class="panel request-problem-panel" aria-label="Request information">
+            <h2>Problem description</h2>
+            <p>{{ request.description }}</p>
+            <dl class="requester-fields">
                 <div><dt>Requester</dt><dd>{{ request.student_name }}</dd></div>
                 <div><dt>School ID</dt><dd>{{ request.school_id }}</dd></div>
-                <div><dt>Location</dt><dd>{{ request.building }}, {{ request.floor }}, {{ request.room }}</dd></div>
-                <div><dt>Last updated</dt><dd>{{ date_label(request.updated_at) }}</dd></div>
-                <div class="full-field"><dt>Problem description</dt><dd>{{ request.description }}</dd></div>
             </dl>
         </section>
 
-        <section class="panel">
+        <section class="panel request-conversation-panel">
             <div class="panel-heading"><h2>Conversation</h2></div>
             <div id="request-detail-thread" data-live-view>
+                {% if is_ojt and comment_url %}
+                    <span hidden data-ojt-read-url="{{ url_for('mark_request_notification_read', request_id=request.request_id) }}"
+                        data-request-status="{{ request.status }}"
+                        data-last-comment-id="{{ comments|selectattr('comment_id', 'defined')|map(attribute='comment_id')|max|default(0) }}"></span>
+                {% endif %}
+                {% if is_closed %}
+                    {% set conversation_empty_text = 'No messages were sent. This request is closed.' %}
+                {% elif is_ojt and comment_url %}
+                    {% set conversation_empty_text = 'No messages yet. Send one to let the requester know when you’re coming.' %}
+                {% else %}
+                    {% set conversation_empty_text = 'No messages yet.' %}
+                {% endif %}
                 {% include 'conversation_thread.html' %}
             </div>
             {% if comment_url %}
-                <form class="conversation-form" method="post" action="{{ comment_url }}">
-                    <label class="field-label" for="comment-text">Your message</label>
-                    <textarea id="comment-text" name="comment_text" rows="2" placeholder="Write a message" required></textarea>
-                    <button class="button" type="submit">Send message {{ icon('arrow') }}</button>
-                </form>
+                {% if is_closed %}
+                    <details class="request-follow-up">
+                        <summary>Write a follow-up</summary>
+                        {{ reply_form(comment_url) }}
+                    </details>
+                {% else %}
+                    {{ reply_form(comment_url) }}
+                {% endif %}
             {% endif %}
         </section>
     </div>
 
-    <aside class="stack" aria-label="Request status">
-        <section class="panel">
-            <div class="panel-heading"><h2>Assigned support</h2></div>
-            <div class="detail-aside-content">
-                {% if is_ojt and request.assigned_to == session.get('user_id') %}
-                    <p>{{ full_name }} · OJT Support</p>
-                {% elif is_ojt and request.assigned_to %}
-                    <p>Assigned to another OJT</p>
-                {% else %}
-                    <p>{{ request.ojt_name|default(none) or 'Awaiting assignment' }}</p>
+    <aside class="panel request-progress-panel" aria-label="Request status" id="request-detail-progress" data-live-view>
+        <div class="panel-heading"><h2>Request progress</h2></div>
+        <div class="detail-aside-content">
+            {% set stages = ['Pending', 'Accepted', 'In Progress', 'Completed'] %}
+            {% set labels = ['Submitted', 'Accepted by support', 'In progress', 'Completed'] %}
+            <ol class="progress-steps request-progress-steps">
+                {% for stage in stages %}
+                    {% if request.status != 'Cancelled' or loop.first or (stage == 'Accepted' and request.assigned_to) %}
+                        {% set current = stage == request.status %}
+                        {% set done = request.status == 'Cancelled' or (request.status in stages and (loop.index0 < stages.index(request.status) or request.status == 'Completed')) %}
+                        <li class="{{ 'step-done' if done else 'step-current' if current else 'step-upcoming' }}"{% if current %} aria-current="step"{% endif %}>
+                            <span class="step-marker" {% if done %}role="img" aria-label="Done"{% else %}aria-hidden="true"{% endif %}>{% if done %}{{ icon('tick') }}{% endif %}</span>{{ labels[loop.index0] }}
+                        </li>
+                    {% endif %}
+                {% endfor %}
+                {% if request.status == 'Cancelled' %}
+                    <li class="step-cancelled" aria-current="step"><span class="step-marker" aria-hidden="true">{{ icon('close') }}</span>Cancelled</li>
                 {% endif %}
-            </div>
-        </section>
-        <section class="panel">
-            <div class="panel-heading"><h2>Request progress</h2></div>
-            <div class="detail-aside-content">
-                {% set steps = [
-                    ('Submitted', ['Pending', 'Accepted', 'In Progress', 'Completed', 'Cancelled']),
-                    ('Accepted by support', ['Accepted', 'In Progress', 'Completed']),
-                    ('In progress', ['In Progress', 'Completed']),
-                    ('Completed', ['Completed'])
-                ] %}
-                <ol class="progress-steps">
-                    {% for label, reached_statuses in steps %}
-                        {% set accepted_before_cancellation = request.status == 'Cancelled' and request.assigned_to and loop.index == 2 %}
-                        {% if request.status != 'Cancelled' or loop.first or accepted_before_cancellation %}
-                            {% set reached = request.status in reached_statuses or accepted_before_cancellation %}
-                            <li {% if reached %}class="is-reached"{% endif %}>
-                                <span aria-label="{{ 'Reached' if reached else 'Not reached' }}" role="img">{{ icon('check' if reached else 'clock') }}</span>{{ label }}
-                            </li>
-                        {% endif %}
-                    {% endfor %}
-                    {% if request.status == 'Cancelled' %}<li>{{ icon('close') }} Cancelled</li>{% endif %}
-                </ol>
-            </div>
-        </section>
+            </ol>
+            <dl class="request-assignee">
+                <dt>Assigned to</dt>
+                <dd>{{ assignee or 'Awaiting assignment' }}</dd>
+            </dl>
+        </div>
     </aside>
 </div>
 {% endblock %}

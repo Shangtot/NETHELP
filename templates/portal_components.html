@@ -13,7 +13,9 @@
     {% elif name == 'history' %}<path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/>
     {% elif name == 'progress' %}<path d="M20 4v5h-5m5 6a8 8 0 1 1-1-8l1 2"/>
     {% elif name == 'check' %}<path d="M20 11v1a8 8 0 1 1-5-7.4M9 11l3 3 9-9"/>
+    {% elif name == 'tick' %}<path d="m5 12 4 4L19 6"/>
     {% elif name == 'close' %}<path d="m6 6 12 12M18 6 6 18"/>
+    {% elif name == 'trash' %}<path d="M3 6h18M9 6V3h6v3m3 0-1 15H7L6 6m4 4v7m4-7v7"/>
     {% elif name == 'search' %}<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>
     {% elif name == 'user' %}<circle cx="12" cy="7" r="3.5"/><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2"/>
     {% elif name == 'shield' %}<path d="M12 22S4 18 4 11V5l8-3 8 3v6c0 7-8 11-8 11Z"/><path d="m9 12 2 2 4-4"/>
@@ -29,13 +31,40 @@
 </svg>
 {%- endmacro %}
 
+{% macro ojt_details_button(request_id) -%}
+<a class="button button-secondary ojt-details-button" href="{{ url_for('ojt_request_detail', request_id=request_id) }}"
+   aria-label="View details for request {{ request_id }}" title="View details">{{ icon('eye') }}</a>
+{%- endmacro %}
+
+{% macro ojt_cancel_control(request_id, status, compact=false) %}
+<details class="cancel-request-control{% if compact %} cancel-request-dropdown{% endif %}" id="cancel-request-{{ request_id }}">
+    <summary class="button button-secondary{% if compact %} icon-button{% endif %}" aria-label="Cancel request {{ request_id }}" title="Cancel request">
+        {% if compact %}{{ icon('close') }}{% else %}Cancel request{% endif %}
+    </summary>
+    <form method="post" action="{{ url_for('update_request_status', request_id=request_id, action='cancel') }}">
+        <input type="hidden" name="expected_status" value="{{ status }}">
+        <label for="cancel-reason-{{ request_id }}">Cancellation reason</label>
+        <textarea id="cancel-reason-{{ request_id }}" name="cancel_reason" rows="2" maxlength="500"
+            placeholder="Explain why this request is being cancelled." required></textarea>
+        <button class="button" type="submit">Cancel and send reason</button>
+    </form>
+</details>
+{% endmacro %}
+
+{% macro message_fields() -%}
+<div class="message-composer">
+    <textarea name="comment_text" rows="1" placeholder="Write a message" aria-label="Your message" enterkeyhint="send" required></textarea>
+    <button class="button" type="submit">Send</button>
+</div>
+{%- endmacro %}
+
 {% macro initials(name) -%}
     {{ (name.split()[:2]|map('first')|join|upper) or 'N' }}
 {%- endmacro %}
 
 {% macro nav_link(label, glyph, href, key, active, count=none, switchable=false) -%}
 <a href="{{ href }}" {% if switchable %}data-view-link="{{ key }}"{% endif %}{% if key == active %} aria-current="page"{% endif %}>
-    {{ icon(glyph) }}<span>{{ label }}</span>{% if count is not none %}<b>{{ count }}</b>{% endif %}
+    {{ icon(glyph) }}<span>{{ label }}</span>{% if count is not none %}<b{% if key == 'notifications' %} data-unread-badge{% if not count %} hidden{% endif %}{% endif %}>{{ count }}</b>{% endif %}
 </a>
 {%- endmacro %}
 

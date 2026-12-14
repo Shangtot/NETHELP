@@ -1,0 +1,71 @@
+{% from 'portal_components.html' import date_label, empty_state, ojt_details_button, ojt_cancel_control %}
+
+<div id="pending" data-view="pending" data-title="Pending Requests" data-live-view data-filter-list>
+    <div class="portal-topbar ojt-queue-header">
+        <div>
+            <h1>Pending Requests</h1>
+            <p>{{ waiting_count }} waiting for support{% if longest_wait %} · longest wait {{ longest_wait|lower }}{% endif %}</p>
+        </div>
+        <div class="filter-tools ojt-queue-tools">
+            <label class="search-field ojt-simple-search">
+                <input type="search" placeholder="Search name, ID, or room" aria-label="Search name, ID, or room">
+            </label>
+            <select aria-label="Sort pending requests by wait time" data-sort-order>
+                <option value="oldest">Sort: Oldest first</option>
+                <option value="newest">Sort: Newest first</option>
+            </select>
+        </div>
+    </div>
+
+    <section class="panel ojt-queue-panel" aria-label="Pending request queue">
+        {% if pending_requests %}
+            <div class="portal-table-wrap">
+                <table class="portal-table ojt-queue-table" role="table" aria-label="Pending requests">
+                    <thead role="rowgroup"><tr role="row">
+                        <th scope="col" role="columnheader">Request</th>
+                        <th scope="col" role="columnheader">Location</th>
+                        <th scope="col" role="columnheader">Requested by</th>
+                        <th scope="col" role="columnheader">Waiting</th>
+                        <th scope="col" role="columnheader">Actions</th>
+                    </tr></thead>
+                    <tbody role="rowgroup" data-sort-rows>
+                        {% for item in pending_requests %}
+                            <tr role="row" data-filter-row {% if not item.created_at %}data-unknown-date{% endif %}
+                                data-search="REQ-{{ item.request_id }} {{ item.request_id }} {{ item.student_name }} {{ item.assistance_type }} {{ item.building }} {{ item.floor }} {{ item.room }}">
+                                <td role="cell" data-label="Request">
+                                    <strong>{{ item.assistance_type }}</strong>
+                                    <small>REQ-{{ item.request_id }}</small>
+                                    {% if item.duplicate_id %}
+                                        <a class="pending-duplicate" href="{{ url_for('ojt_request_detail', request_id=item.duplicate_id) }}">Possible duplicate of REQ-{{ item.duplicate_id }}</a>
+                                    {% endif %}
+                                </td>
+                                <td role="cell" data-label="Location"><div>
+                                    {% set room = item.room|trim %}
+                                    <strong>{{ 'Room ' if room.isdigit() else '' }}{{ room }}</strong>
+                                    <small>{{ item.building }}, {{ item.floor }}</small>
+                                </div></td>
+                                <td role="cell" data-label="Requested by"><span>{{ item.student_name }}</span></td>
+                                <td role="cell" data-label="Waiting"><div>
+                                    <strong>{{ item.wait_label }}</strong>
+                                    <small>{{ date_label(item.created_at, '%b %d') }}</small>
+                                </div></td>
+                                <td role="cell" data-label="Actions">
+                                    <div class="inline-actions ojt-queue-actions">
+                                        {{ ojt_details_button(item.request_id) }}
+                                        {{ ojt_cancel_control(item.request_id, 'Pending', compact=true) }}
+                                        <form method="post" action="{{ url_for('update_request_status', request_id=item.request_id, action='accept') }}">
+                                            <button class="button" type="submit" aria-label="Accept request {{ item.request_id }}">Accept</button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            {{ empty_state('No pending requests', '', 'check') }}
+        {% endif %}
+        <div data-no-matches hidden>{{ empty_state('No matching requests', 'Try a different search.', 'search') }}</div>
+    </section>
+</div>

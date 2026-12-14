@@ -1,30 +1,27 @@
 {% extends 'request_detail_layout.html' %}
-{% from 'portal_components.html' import icon %}
+{% from 'portal_components.html' import ojt_cancel_control %}
 {% set portal_role = 'ojt' %}
 {% set active = 'pending' if request.status == 'Pending' else 'history' if request.status in ['Cancelled', 'Completed'] else 'assigned' %}
 {% set switchable = false %}
-{% set back_url = url_for('ojt_dashboard') ~ '#' ~ active %}
+{% set back_url = url_for('ojt_dashboard', _anchor=active) %}
 {% set back_label = {'pending': 'pending requests', 'history': 'request history', 'assigned': 'assigned requests'}[active] %}
 {% set is_assigned = request.assigned_to == session.get('user_id') %}
+{% set assignee = full_name if is_assigned else 'Assigned to another OJT' if request.assigned_to else none %}
 {% set comment_url = url_for('add_ojt_comment', request_id=request.request_id) if is_assigned else none %}
 
 {% block request_action %}
     {% if request.status == 'Pending' %}
         {% set next_action, label = 'accept', 'Accept request' %}
     {% elif is_assigned and request.status == 'Accepted' %}
-        {% set next_action, label = 'progress', 'Mark in progress' %}
+        {% set next_action, label = 'progress', 'Start work' %}
     {% elif is_assigned and request.status == 'In Progress' %}
         {% set next_action, label = 'complete', 'Mark as completed' %}
     {% endif %}
     {% if next_action %}
         <div class="inline-actions">
-            {% if is_assigned and request.status in ['Accepted', 'In Progress'] %}
-                <form method="post" action="{{ url_for('update_request_status', request_id=request.request_id, action='cancel') }}" onsubmit="return confirm('Cancel this request?');">
-                    <button class="button button-secondary" type="submit">Cancel request</button>
-                </form>
-            {% endif %}
+            {{ ojt_cancel_control(request.request_id, request.status) }}
             <form method="post" action="{{ url_for('update_request_status', request_id=request.request_id, action=next_action) }}">
-                <button class="button" type="submit">{{ label }} {{ icon('arrow') }}</button>
+                <button class="button" type="submit">{{ label }}</button>
             </form>
         </div>
     {% endif %}

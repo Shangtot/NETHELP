@@ -9,6 +9,8 @@
             </article>
         {% endfor %}
     </div>
+{% elif conversation_empty_text %}
+    <p class="request-conversation-empty">{{ conversation_empty_text }}</p>
 {% else %}
     {{ empty_state('No messages yet', '', 'message') }}
 {% endif %}

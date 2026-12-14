@@ -1,0 +1,88 @@
+{% from 'portal_components.html' import date_label, empty_state, icon, status_pill, ojt_details_button %}
+
+<div id="history" data-view="history" data-title="Request History" data-live-view data-filter-list>
+    <div class="portal-topbar ojt-queue-header">
+        <div>
+            <h1>Request History</h1>
+            <p>Completed and cancelled requests, newest first</p>
+        </div>
+        <div class="filter-tools ojt-queue-tools">
+            <details class="history-alerts" data-history-alerts>
+                <summary class="button button-secondary icon-button" aria-label="Request alerts" title="Request alerts">
+                    {{ icon('bell') }}<span class="history-alert-dot" data-history-alert-dot aria-hidden="true" hidden></span>
+                </summary>
+                <div class="history-alert-popover">
+                    <h2>Request alerts</h2>
+                    <p data-history-alert-empty>No new request alerts.</p>
+                    <ul data-history-alert-list></ul>
+                </div>
+            </details>
+            <label class="search-field ojt-simple-search">
+                <input type="search" placeholder="Search name, ID, or room" aria-label="Search name, ID, or room">
+            </label>
+        </div>
+    </div>
+
+    <div class="history-filters" role="group" aria-label="Filter by request status">
+        {% set total = request_history|length %}
+        {% for value, label, count in [
+            ('', 'All', total),
+            ('Completed', 'Completed', completed_count),
+            ('Cancelled', 'Cancelled', total - completed_count)
+        ] %}
+            <label>
+                <input type="radio" name="history-status" value="{{ value }}" data-status-option {% if loop.first %}checked{% endif %}>
+                <span>{{ label }} ({{ count }})</span>
+            </label>
+        {% endfor %}
+    </div>
+
+    <section class="panel ojt-queue-panel" aria-label="Closed requests">
+        {% if request_history %}
+            <div class="portal-table-wrap">
+                <table class="portal-table ojt-queue-table" role="table" aria-label="Request history">
+                    <thead role="rowgroup"><tr role="row">
+                        <th scope="col" role="columnheader">Request</th>
+                        <th scope="col" role="columnheader">Location</th>
+                        <th scope="col" role="columnheader">Requested by</th>
+                        <th scope="col" role="columnheader">Closed</th>
+                        <th scope="col" role="columnheader">Status</th>
+                        <th scope="col" role="columnheader">Actions</th>
+                    </tr></thead>
+                    <tbody role="rowgroup">
+                        {% for item in request_history %}
+                            <tr role="row" data-filter-row data-status="{{ item.status }}"
+                                data-search="REQ-{{ item.request_id }} {{ item.request_id }} {{ item.student_name }} {{ item.assistance_type }} {{ item.building }} {{ item.floor }} {{ item.room }}">
+                                <td role="cell" data-label="Request">
+                                    <strong>{{ item.assistance_type }}</strong>
+                                    <small>REQ-{{ item.request_id }}</small>
+                                </td>
+                                <td role="cell" data-label="Location"><div>
+                                    {% set room = item.room|trim %}
+                                    <strong>{{ 'Room ' if room.isdigit() else '' }}{{ room }}</strong>
+                                    <small>{{ item.building }}, {{ item.floor }}</small>
+                                </div></td>
+                                <td role="cell" data-label="Requested by"><span>{{ item.student_name }}</span></td>
+                                <td role="cell" data-label="Closed">
+                                    <div>
+                                        <strong>{{ date_label(item.updated_at, '%b %d') }}</strong>
+                                        {% if item.updated_at %}<small>{{ item.updated_at.strftime('%I:%M %p').lstrip('0') }}</small>{% endif %}
+                                    </div>
+                                </td>
+                                <td role="cell" data-label="Status">{{ status_pill(item.status) }}</td>
+                                <td role="cell" data-label="Actions">
+                                    <div class="inline-actions ojt-queue-actions">
+                                        {{ ojt_details_button(item.request_id) }}
+                                    </div>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            {{ empty_state('No completed or cancelled requests yet', '', 'history') }}
+        {% endif %}
+        <div data-no-matches hidden>{{ empty_state('No matching requests', 'Try a different search or status.', 'search') }}</div>
+    </section>
+</div>

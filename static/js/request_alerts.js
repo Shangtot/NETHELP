@@ -2,8 +2,24 @@ const alertTray = document.querySelector('[data-request-alerts]');
 const desktopButton = document.querySelector('[data-desktop-alerts]');
 const canNotify = window.isSecureContext && 'Notification' in window;
 const isSupport = alertTray.dataset.role === 'ojt';
+const historyAlerts = document.querySelector('[data-history-alerts]');
 let previousRequests;
 let checkingRequests = false;
+let markedConversation;
+let markingConversation = false;
+
+if (historyAlerts) {
+    const summary = historyAlerts.querySelector('summary');
+    historyAlerts.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && historyAlerts.open) {
+            historyAlerts.open = false;
+            summary.focus();
+        }
+    });
+    document.addEventListener('click', event => {
+        if (historyAlerts.open && !historyAlerts.contains(event.target)) historyAlerts.open = false;
+    });
+}
 
 if (canNotify && Notification.permission === 'default') {
     desktopButton.hidden = false;
@@ -17,16 +33,65 @@ if (canNotify && Notification.permission === 'default') {
     });
 }
 
-function showRequestAlert(item, title) {
-    const summary = `Request #${item.request_id} · ${item.assistance_type}`;
-    const toast = document.createElement('a');
-    toast.className = 'request-alert';
-    toast.href = item.url;
+function createAlertLink(item, title, url = item.url) {
+    const link = document.createElement('a');
+    link.href = url;
     const heading = document.createElement('strong');
     heading.textContent = title;
     const description = document.createElement('span');
-    description.textContent = summary;
-    toast.append(heading, description);
+    description.textContent = `Request #${item.request_id} · ${item.assistance_type}`;
+    link.append(heading, description);
+    return link;
+}
+
+function addHistoryAlert(item, title, url, messageId, unread = true) {
+    if (!historyAlerts) return;
+    const list = historyAlerts.querySelector('[data-history-alert-list]');
+    const existing = list.querySelector(`[data-request-id="${item.request_id}"]`);
+    const label = `${title}, request ${item.request_id}, ${unread ? 'unread' : 'read'}`;
+    if (existing && existing.dataset.messageId === messageId) {
+        if (existing.dataset.unread !== String(unread)) {
+            existing.dataset.unread = unread;
+            existing.querySelector('a').setAttribute('aria-label', label);
+        }
+        return;
+    }
+    const entry = document.createElement('li');
+    entry.dataset.requestId = item.request_id;
+    if (messageId !== undefined) entry.dataset.messageId = messageId;
+    entry.dataset.unread = unread;
+    const link = createAlertLink(item, title, url);
+    link.setAttribute('aria-label', label);
+    entry.append(link);
+    existing?.remove();
+    list.prepend(entry);
+}
+
+function syncHistoryAlerts(requests) {
+    if (!historyAlerts) return;
+    const list = historyAlerts.querySelector('[data-history-alert-list]');
+    const messages = requests.filter(item => item.requester_message_read != null)
+        .sort((a, b) => a.message_id - b.message_id);
+    const messageRequests = new Set(messages.map(item => String(item.request_id)));
+    for (const entry of list.querySelectorAll('[data-message-id]')) {
+        if (!messageRequests.has(entry.dataset.requestId)) entry.remove();
+    }
+    for (const item of messages) {
+        addHistoryAlert(item, `Message from ${item.requester_name}`, `${item.url}#request-detail-thread`,
+            String(item.message_id), item.unread_requester_message);
+    }
+    const unread = Boolean(list.querySelector('[data-unread="true"]'));
+    const dot = historyAlerts.querySelector('[data-history-alert-dot]');
+    dot.hidden = !list.children.length;
+    dot.dataset.unread = unread;
+    historyAlerts.querySelector('[data-history-alert-empty]').hidden = Boolean(list.children.length);
+    historyAlerts.querySelector('summary').setAttribute('aria-label', unread ? 'Request alerts, unread updates' : 'Request alerts');
+}
+
+function showRequestAlert(item, title, url = item.url) {
+    const toast = createAlertLink(item, title, url);
+    toast.className = 'request-alert';
+    if (!item.unread_requester_message) addHistoryAlert(item, title, url);
     alertTray.prepend(toast);
     if (alertTray.children.length > 3) alertTray.lastElementChild.remove();
     setTimeout(() => {
@@ -42,12 +107,34 @@ function showRequestAlert(item, title) {
             });
             notice.onclick = () => {
                 window.focus();
-                window.location.assign(item.url);
+                window.location.assign(url);
                 notice.close();
             };
         } catch {
             // A platform may support only service-worker notifications.
         }
+    }
+}
+
+async function markVisibleOjtConversation() {
+    if (!isSupport || document.hidden || !document.hasFocus() || markingConversation) return;
+    const marker = document.querySelector('[data-ojt-read-url]');
+    if (!marker) return;
+
+    const {ojtReadUrl, requestStatus, lastCommentId} = marker.dataset;
+    const version = `${requestStatus}:${lastCommentId}`;
+    if (markedConversation === version) return;
+    markingConversation = true;
+    try {
+        const response = await fetch(ojtReadUrl, {
+            method: 'POST',
+            body: new URLSearchParams({status: requestStatus, last_comment_id: lastCommentId})
+        });
+        if (response.ok) markedConversation = version;
+    } catch {
+        // Retry when checking for the next update.
+    } finally {
+        markingConversation = false;
     }
 }
 
@@ -71,15 +158,21 @@ async function checkRequests() {
 
                 if (isSupport && !previous && item.status === 'Pending') {
                     showRequestAlert(item, 'New support request');
-                } else if (newMessage && previous) {
-                    showRequestAlert(item, isSupport ? 'New requester message' : 'New OJT message');
+                } else if (newMessage && (previous || item.unread_requester_message)) {
+                    if (isSupport && item.unread_requester_message) {
+                        showRequestAlert(item, `Message from ${item.requester_name}`, `${item.url}#request-detail-thread`);
+                    } else if (!isSupport) {
+                        showRequestAlert(item, 'New OJT message');
+                    }
                 } else if (!isSupport && previous && statusChanged) {
                     showRequestAlert(item, `Request ${item.status.toLowerCase()}`);
                 }
             }
             if (changed) window.dispatchEvent(new Event('request-updates'));
         }
+        syncHistoryAlerts(requests);
         previousRequests = current;
+        markVisibleOjtConversation();
     } catch {
         // Retry on the next check if the server is temporarily unavailable.
     } finally {
@@ -89,6 +182,7 @@ async function checkRequests() {
 
 checkRequests();
 setInterval(checkRequests, 2000);
+window.addEventListener('focus', checkRequests);
 document.addEventListener('visibilitychange', () => {
     if (!document.hidden) checkRequests();
 });

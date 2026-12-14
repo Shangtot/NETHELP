@@ -1,6 +1,6 @@
 {% extends 'portal.html' %}
 {% from 'portal_components.html' import empty_state %}
-{% from 'admin_components.html' import accounts_table %}
+{% from 'admin_components.html' import accounts_table, pending_accounts_table %}
 {% set portal_role = 'admin' %}
 {% set active = active_view %}
 {% set switchable = false %}
@@ -8,12 +8,15 @@
 
 {% block content %}
 <div class="portal-topbar"><h1>{{ page_title }}</h1></div>
+{% for message in get_flashed_messages() %}
+    <div class="portal-notice notice-success" role="status">{{ message }}</div>
+{% endfor %}
 <section class="panel">
     <div class="panel-heading">
         <h2>{{ {'pending': 'Registration queue', 'approved': 'Account directory', 'rejected': 'Rejected registrations'}[active_view] }}</h2>
         <span class="account-total">{{ users|length }} {{ 'account' if users|length == 1 else 'accounts' }}</span>
     </div>
-    {% if users %}{{ accounts_table(users, active_view) }}
+    {% if users %}{{ pending_accounts_table(users) if active_view == 'pending' else accounts_table(users, active_view) }}
     {% else %}{{ empty_state(empty_title, empty_message, 'user') }}
     {% endif %}
 </section>

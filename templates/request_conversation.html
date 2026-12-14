@@ -1,5 +1,6 @@
 {% from 'portal_components.html' import status_pill %}
-<div class="panel-heading">
+<div class="panel-heading" data-read-url="{{ url_for('mark_request_notification_read', request_id=request.request_id) }}"
+     data-request-status="{{ request.status }}" data-last-comment-id="{{ last_comment_id }}">
     <div>
         <h3>Request #{{ request.request_id }} · {{ request.assistance_type }}</h3>
         <p>{{ status_pill(request.status) }}{% if request.ojt_name %} · {{ request.ojt_name }}{% endif %}</p>

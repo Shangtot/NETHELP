@@ -1,5 +1,5 @@
 {% extends 'portal.html' %}
-{% from 'portal_components.html' import icon, metric, status_pill, empty_state, date_label %}
+{% from 'portal_components.html' import icon, metric, status_pill, empty_state, date_label, message_fields %}
 {% set portal_role = 'requester' %}
 {% set switchable = true %}
 {% set active = 'submit-request' if error else 'dashboard' %}
@@ -10,7 +10,7 @@
 
 {% macro request_table(items, manage=false) %}
 <div class="portal-table-wrap" role="region" aria-label="{{ 'All requests' if manage else 'Recent requests' }}" tabindex="0">
-    <table class="portal-table" role="table">
+    <table class="portal-table workspace-table{% if manage %} my-requests-table{% endif %}" role="table">
         <thead role="rowgroup"><tr role="row">
             <th role="columnheader" scope="col">Request</th><th role="columnheader" scope="col">Type</th><th role="columnheader" scope="col">Location</th>
             <th role="columnheader" scope="col">Submitted</th><th role="columnheader" scope="col">Status</th>{% if manage %}<th role="columnheader" scope="col">Actions</th>{% endif %}
@@ -20,19 +20,20 @@
             {% set request_number = '#%04d'|format(item.request_id) %}
             <tr role="row" {% if manage %}data-filter-row data-status="{{ item.status }}" data-search="{{ request_number }} REQ-{{ item.request_id }} {{ item.description }} {{ item.assistance_type }} {{ item.building }} {{ item.floor }} {{ item.room }}"{% endif %}>
                 <td role="cell" data-label="Request">
-                    <a class="request-title" href="{{ url_for('student_request_details', request_id=item.request_id) }}">{{ item.description|default('', true)|trim|truncate(48, true, '…', 0) or item.assistance_type }}</a>
-                    <small>{{ request_number }}</small>
+                    <a class="request-title" href="{{ url_for('student_request_details', request_id=item.request_id) }}">REQ-{{ item.request_id }}</a>
                 </td>
                 <td role="cell" data-label="Type">{{ item.assistance_type }}</td>
                 <td role="cell" data-label="Location"><span>{{ item.building }}, {{ item.floor }}, {{ item.room }}</span></td>
                 <td role="cell" data-label="Submitted">{{ date_label(item.created_at, '%b %d, %Y' if manage else '%b %d') }}</td>
                 <td role="cell" data-label="Status">{{ status_pill(item.status) }}</td>
                 {% if manage %}
-                    <td role="cell" data-label="Actions"><div class="inline-actions">
-                        <a class="text-link" href="{{ url_for('student_request_details', request_id=item.request_id) }}">View</a>
+                    <td role="cell" data-label="Actions"><div class="inline-actions request-row-actions">
+                        <a class="button button-secondary icon-button" href="{{ url_for('student_request_details', request_id=item.request_id) }}"
+                           aria-label="View details for request {{ item.request_id }}" title="View details">{{ icon('eye') }}</a>
                         {% if item.status == 'Pending' %}
                             <form method="post" action="{{ url_for('cancel_request', request_id=item.request_id) }}" onsubmit="return confirm('Cancel this request?');">
-                                <button class="text-button danger" type="submit">Cancel</button>
+                                <button class="button button-secondary icon-button danger" type="submit"
+                                    aria-label="Cancel request {{ item.request_id }}" title="Cancel request">{{ icon('close') }}</button>
                             </form>
                         {% endif %}
                     </div></td>
@@ -45,7 +46,7 @@
 {%- endmacro %}
 
 {% block content %}
-<div class="portal-topbar">
+<div class="portal-topbar" data-view-topbar hidden>
     <div>
         <h1 data-view-title>{{ 'Submit Request' if error else 'Dashboard' }}</h1>
     </div>
@@ -57,26 +58,27 @@
     </div>
 {% endif %}
 
-<div class="workspace-view" id="dashboard" data-view="dashboard" data-title="Dashboard" data-live-view>
-    <section class="requester-banner">
+<div class="workspace-view" id="dashboard" data-view="dashboard" data-title="Dashboard" data-title-in-view data-live-view>
+    <section class="operations-banner workspace-banner">
         <div>
-            <p class="welcome-label">Welcome back</p>
-            <h2>Good day, {{ full_name }}.</h2>
+            <h1>Good day, {{ full_name }}.</h1>
             <p>
-                {% if pending == 1 %}You have 1 request waiting for an OJT IT staff member. We’ll notify you when it’s picked up.
-                {% elif pending %}You have {{ pending }} requests waiting for an OJT IT staff member. We’ll notify you as they’re picked up.
-                {% else %}You have no requests waiting for an OJT IT staff member.
+                {% if pending == 1 %}1 request is waiting for IT support.
+                {% elif pending %}{{ pending }} requests are waiting for IT support.
+                {% elif in_progress %}IT support is working on your requests.
+                {% elif requests %}Track your submitted requests below.
+                {% else %}Submit a request to get IT support.
                 {% endif %}
             </p>
         </div>
-        <a class="button button-inverted" href="#submit-request">Submit a request {{ icon('arrow') }}</a>
+        <a class="button button-inverted" href="#submit-request">Submit a request</a>
     </section>
 
     <section class="metrics-grid" aria-label="Request summary">
         {{ metric('Total requests', requests|length, 'layers', 'accent') }}
         {{ metric('Pending', pending, 'clock', 'yellow') }}
-        {{ metric('In progress', in_progress, 'progress', 'accent') }}
-        {{ metric('Completed', completed, 'check', 'yellow') }}
+        {{ metric('In progress', in_progress, 'progress', 'blue') }}
+        {{ metric('Completed', completed, 'check', 'green') }}
     </section>
 
     <section class="panel recent-panel">
@@ -87,12 +89,19 @@
     </section>
 </div>
 
-<section class="panel" id="submit-request" data-view="submit-request" data-title="Submit Request">
-    <div class="panel-heading">
-        <div><h2>Submit a support request</h2><p>Tell us what you need help with. An available OJT will review your request.</p></div>
+<div id="submit-request" data-view="submit-request" data-title="Submit Request" data-title-in-view>
+    <div class="portal-topbar ojt-queue-header">
+        <div>
+            <h1 id="submit-request-heading">Submit a support request</h1>
+            <p>Tell us what you need help with. An available OJT will review your request.</p>
+        </div>
     </div>
-    <form class="request-form" method="post" action="{{ url_for('dashboard') }}" data-request-form>
-        {% if error %}<p class="portal-notice notice-error" role="alert">{{ error }}</p>{% endif %}
+    <form class="panel request-form" method="post" action="{{ url_for('dashboard') }}" aria-labelledby="submit-request-heading" data-request-form>
+        {% if error %}
+            <div class="portal-notice notice-error" role="alert">
+                <span>{{ error }}{% if duplicate_request_id %} <a href="{{ url_for('student_request_details', request_id=duplicate_request_id) }}">View REQ-{{ duplicate_request_id }}</a>{% endif %}</span>
+            </div>
+        {% endif %}
         <fieldset>
             <legend>Assistance type</legend>
             <div class="assistance-grid">
@@ -140,34 +149,37 @@
             <button class="button" type="submit">Submit request {{ icon('arrow') }}</button>
         </div>
     </form>
-</section>
+</div>
 
-<section class="panel" id="my-requests" data-view="my-requests" data-title="My Requests" data-live-view {% if requests %}data-filter-list{% endif %}>
-    <div class="panel-heading">
-        <h2>All requests</h2>
-        {% if requests %}
-        <div class="filter-tools">
-            <label class="search-field">{{ icon('search') }}<input type="search" placeholder="Search requests" aria-label="Search requests"></label>
+<div id="my-requests" data-view="my-requests" data-title="My Requests" data-title-in-view data-live-view data-filter-list>
+    <div class="portal-topbar ojt-queue-header">
+        <div>
+            <h1>My Requests</h1>
+            <p>{{ pending }} waiting for support · {{ in_progress }} in progress</p>
+        </div>
+        <div class="filter-tools ojt-queue-tools">
+            <label class="search-field ojt-simple-search"><input type="search" placeholder="Search by type" aria-label="Search by type"></label>
             <select aria-label="Filter by status" data-status-filter>
                 <option value="">All statuses</option>
                 {% for status in ['Pending', 'Accepted', 'In Progress', 'Completed', 'Cancelled'] %}<option>{{ status }}</option>{% endfor %}
             </select>
         </div>
-        {% endif %}
     </div>
-    {% if requests %}
-        {{ request_table(requests, true) }}
-        <p class="panel-footer" aria-live="polite">Showing <strong data-visible-count>{{ requests|length }}</strong> of {{ requests|length }} requests</p>
-    {% else %}
-        {{ empty_state('No requests yet', 'Submit a support request to get started.') }}
-    {% endif %}
-    <div data-no-matches hidden>{{ empty_state('No matching requests', 'Try a different search or status filter.', 'search') }}</div>
-</section>
+    <section class="panel ojt-queue-panel" aria-label="All requests">
+        {% if requests %}
+            {{ request_table(requests, true) }}
+            <p class="panel-footer" aria-live="polite">Showing <strong data-visible-count>{{ requests|length }}</strong> of {{ requests|length }} requests</p>
+        {% else %}
+            {{ empty_state('No requests yet', 'Submit a support request to get started.') }}
+        {% endif %}
+        <div data-no-matches hidden>{{ empty_state('No matching requests', 'Try a different search or status filter.', 'search') }}</div>
+    </section>
+</div>
 
-<section class="panel" id="notifications" data-view="notifications" data-title="Notifications"
+<div id="notifications" data-view="notifications" data-title="Notifications" data-title-in-view
     data-notifications-url="{{ url_for('dashboard', view='notifications') }}">
     {% include 'request_notifications.html' %}
-</section>
+</div>
 
 <dialog class="request-dialog" aria-labelledby="request-dialog-title" data-request-dialog>
     <div class="panel-heading">
@@ -177,9 +189,7 @@
     <p class="dialog-status" role="status" data-dialog-status hidden></p>
     <div class="dialog-conversation" data-dialog-conversation></div>
     <form class="conversation-form" data-dialog-reply hidden>
-        <label class="field-label" for="dialog-reply">Your message</label>
-        <textarea id="dialog-reply" name="comment_text" rows="2" placeholder="Write a message" required></textarea>
-        <button class="button" type="submit">Send message {{ icon('arrow') }}</button>
+        {{ message_fields() }}
     </form>
 </dialog>
 <script src="{{ url_for('static', filename='js/request_notifications.js') }}" defer></script>

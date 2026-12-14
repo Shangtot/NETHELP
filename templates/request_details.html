@@ -5,3 +5,4 @@
 {% set back_url = url_for('dashboard') ~ '#my-requests' %}
 {% set back_label = 'my requests' %}
 {% set comment_url = url_for('student_request_details', request_id=request.request_id) %}
+{% set assignee = request.ojt_name|default(none) %}

@@ -1,12 +1,12 @@
 
-from flask import Flask, jsonify, render_template, request, redirect, url_for, session
+from flask import Flask, flash, jsonify, render_template, request, redirect, url_for, session
 from database import get_db_connection
 from werkzeug.security import check_password_hash, generate_password_hash
 import os
 import re
 from dotenv import load_dotenv
 import secrets
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from email_service import send_otp_email
 
 
@@ -842,7 +842,7 @@ def save_request_notification(cursor, user_id, request_id, title, message):
         SELECT notification_id
         FROM notifications
         WHERE user_id = %s
-          AND title IN ('Request Submitted', 'Request Update', 'New OJT message')
+          AND title IN ('Request Submitted', 'Request Update', 'New OJT message', 'New requester message')
           AND (message LIKE %s OR message LIKE %s)
         ORDER BY created_at DESC, notification_id DESC
         LIMIT 1 FOR UPDATE
@@ -878,22 +878,40 @@ def request_alerts():
         cursor.execute(
             f"""
             SELECT r.request_id, r.status, r.assistance_type, r.assigned_to,
+                   u.full_name AS requester_name,
                    (SELECT MAX(c.comment_id)
                     FROM comments c
                     WHERE c.request_id = r.request_id AND c.user_id =
-                        CASE WHEN %s THEN r.user_id ELSE r.assigned_to END) AS message_id
+                        CASE WHEN %s THEN r.user_id ELSE r.assigned_to END) AS message_id,
+                   CASE WHEN %s THEN (
+                       SELECT n.is_read FROM notifications n
+                       WHERE n.user_id = r.assigned_to AND n.title = 'New requester message'
+                         AND n.message LIKE CONCAT('REQ-', r.request_id, ':%%')
+                       ORDER BY n.created_at DESC, n.notification_id DESC
+                       LIMIT 1
+                   ) END AS requester_message_read
             FROM requests r
+            JOIN users u ON u.user_id = r.user_id
             WHERE {visibility}
             ORDER BY r.request_id
             """,
-            (is_ojt, session["user_id"])
+            (is_ojt, is_ojt, session["user_id"])
         )
         requests = cursor.fetchall()
 
     detail_route = "ojt_request_detail" if is_ojt else "student_request_details"
     for item in requests:
         item["url"] = url_for(detail_route, request_id=item["request_id"])
+        item["unread_requester_message"] = item["requester_message_read"] == 0
     return jsonify(requests), 200, {"Cache-Control": "no-store"}
+
+
+def request_location_key(request_fields):
+    assistance, building, floor, room = (
+        " ".join(request_fields[field].casefold().split())
+        for field in ("assistance_type", "building", "floor", "room")
+    )
+    return assistance, building, floor, room.removeprefix("room ")
 
 
 # Student dashboard and technical-assistance request submission
@@ -915,6 +933,8 @@ def dashboard():
     try:
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
+        new_request_id = None
+        duplicate_request_id = None
 
         if request.method == "POST":
             assistance_type = request.form.get("assistance_type", "").strip()
@@ -933,41 +953,53 @@ def dashboard():
                     error="Please fill in all request fields."
                 )
 
+            # Serialize submissions from the same requester so concurrent retries cannot create a duplicate.
             cursor.execute(
-                """
-                INSERT INTO requests (
-                    user_id,
-                    assistance_type,
-                    building,
-                    floor,
-                    room,
-                    description,
-                    status
-                )
-                VALUES (%s, %s, %s, %s, %s, %s, 'Pending')
-                """,
-                (
-                    session["user_id"],
-                    assistance_type,
-                    building,
-                    floor,
-                    room,
-                    description
-                )
+                "SELECT user_id FROM users WHERE user_id = %s FOR UPDATE",
+                (session["user_id"],)
             )
-            new_request_id = cursor.lastrowid
+            if not cursor.fetchone():
+                session.clear()
+                return redirect(url_for("login"))
 
+            submitted_key = request_location_key({
+                "assistance_type": assistance_type, "building": building,
+                "floor": floor, "room": room
+            })
             cursor.execute(
                 """
-                INSERT INTO notifications (user_id, title, message)
-                VALUES (%s, %s, %s)
+                SELECT request_id, assistance_type, building, floor, room
+                FROM requests
+                WHERE user_id = %s AND status IN ('Pending', 'Accepted', 'In Progress')
+                ORDER BY request_id DESC
                 """,
-                (
-                    session["user_id"],
-                    "Request Submitted",
-                    f"REQ-{new_request_id}: Your {assistance_type} request was submitted and is now Pending."
-                )
+                (session["user_id"],)
             )
+            duplicate_request_id = next(
+                (item["request_id"] for item in cursor.fetchall() if request_location_key(item) == submitted_key),
+                None
+            )
+            if duplicate_request_id is None:
+                cursor.execute(
+                    """
+                    INSERT INTO requests (user_id, assistance_type, building, floor, room, description, status)
+                    VALUES (%s, %s, %s, %s, %s, %s, 'Pending')
+                    """,
+                    (session["user_id"], assistance_type, building, floor, room, description)
+                )
+                new_request_id = cursor.lastrowid
+
+                cursor.execute(
+                    """
+                    INSERT INTO notifications (user_id, title, message)
+                    VALUES (%s, %s, %s)
+                    """,
+                    (
+                        session["user_id"],
+                        "Request Submitted",
+                        f"REQ-{new_request_id}: Your {assistance_type} request was submitted and is now Pending."
+                    )
+                )
             connection.commit()
 
         cursor.execute(
@@ -1008,8 +1040,10 @@ def dashboard():
             notifications=notifications,
             unread_notifications=unread_count,
             requests=student_requests,
-            success="Request submitted successfully." if request.method == "POST" else "",
-            submitted_request=student_requests[0] if request.method == "POST" and student_requests else None
+            success="Request submitted successfully." if new_request_id else "",
+            submitted_request=next((item for item in student_requests if item["request_id"] == new_request_id), None),
+            error="You already have an active request for this assistance and location." if duplicate_request_id else None,
+            duplicate_request_id=duplicate_request_id
         )
 
     except Exception as error:
@@ -1062,6 +1096,52 @@ def mark_notifications_read():
 
         if connection and connection.is_connected():
             connection.close()
+
+
+@app.post("/notifications/requests/<int:request_id>/read")
+def mark_request_notification_read(request_id):
+    role = session.get("role")
+    if "user_id" not in session or role not in ("student", "instructor", "ojt"):
+        return "", 403
+
+    viewed_status = request.form.get("status")
+    viewed_comment_id = request.form.get("last_comment_id", type=int)
+    if not viewed_status or viewed_comment_id is None:
+        return "", 400
+
+    user_id = session["user_id"]
+    is_ojt = role == "ojt"
+    owner_column = "assigned_to" if is_ojt else "user_id"
+    with get_db_connection() as connection, connection.cursor(dictionary=True) as cursor:
+        # Status and comment updates acquire the same lock before sending notifications.
+        cursor.execute(
+            f"SELECT status FROM requests WHERE request_id = %s AND {owner_column} = %s FOR UPDATE",
+            (request_id, user_id)
+        )
+        item = cursor.fetchone()
+        if not item:
+            return "", 404
+
+        cursor.execute(
+            "SELECT COALESCE(MAX(comment_id), 0) AS last_comment_id FROM comments WHERE request_id = %s",
+            (request_id,)
+        )
+        current_comment_id = cursor.fetchone()["last_comment_id"]
+        if item["status"] != viewed_status or current_comment_id != viewed_comment_id:
+            return "", 409
+
+        cursor.execute(
+            """
+            UPDATE notifications SET is_read = TRUE
+            WHERE user_id = %s AND is_read = FALSE
+              AND (CASE WHEN %s THEN title = 'New requester message'
+                   ELSE title IN ('Request Submitted', 'Request Update', 'New OJT message') END)
+              AND (message LIKE %s OR message LIKE %s)
+            """,
+            (user_id, is_ojt, f"REQ-{request_id}:%", f"Your request #{request_id} %")
+        )
+        connection.commit()
+    return "", 204
 
 
 # Cancel a student's own request only while it is pending
@@ -1134,6 +1214,16 @@ def cancel_request(request_id):
             connection.close()
 
 
+def format_request_wait(seconds):
+    if seconds is None:
+        return "Unknown"
+    for unit, size in (("day", 86400), ("hour", 3600), ("minute", 60)):
+        if seconds >= size:
+            count = seconds // size
+            return f"{count} {unit}{'s' if count != 1 else ''}"
+    return "Just now"
+
+
 # OJT dashboard - view and manage student requests
 @app.route("/ojt/dashboard")
 def ojt_dashboard():
@@ -1155,6 +1245,7 @@ def ojt_dashboard():
             """
             SELECT
                 r.request_id,
+                r.user_id,
                 r.assistance_type,
                 r.building,
                 r.floor,
@@ -1163,6 +1254,7 @@ def ojt_dashboard():
                 r.status,
                 r.created_at,
                 r.updated_at,
+                GREATEST(0, TIMESTAMPDIFF(SECOND, r.created_at, NOW())) AS wait_seconds,
                 r.assigned_to,
                 u.full_name AS student_name,
                 u.school_id
@@ -1184,12 +1276,32 @@ def ojt_dashboard():
 
         requests_list = cursor.fetchall()
 
-        pending_requests = [item for item in requests_list if item["status"] == "Pending"]
-        assigned_requests = [
-            item for item in requests_list
-            if item["assigned_to"] == session["user_id"]
-            and item["status"] in ["Accepted", "In Progress"]
-        ]
+        pending_requests = sorted(
+            (item for item in requests_list if item["status"] == "Pending"),
+            key=lambda item: (item["created_at"] is None, item["created_at"], item["request_id"])
+        )
+        duplicate_groups = {}
+        for item in pending_requests:
+            item["wait_label"] = format_request_wait(item["wait_seconds"])
+            key = (item["user_id"], *request_location_key(item))
+            duplicate_groups.setdefault(key, []).append(item)
+
+        for group in duplicate_groups.values():
+            if len(group) > 1:
+                first, second = group[:2]
+                first["duplicate_id"] = second["request_id"]
+                for item in group[1:]:
+                    item["duplicate_id"] = first["request_id"]
+
+        oldest = pending_requests[0] if pending_requests else None
+        assigned_requests = sorted(
+            (
+                item for item in requests_list
+                if item["assigned_to"] == session["user_id"]
+                and item["status"] in ["Accepted", "In Progress"]
+            ),
+            key=lambda item: item["status"] != "In Progress"
+        )
         request_history = sorted(
             (
                 item for item in requests_list
@@ -1210,8 +1322,10 @@ def ojt_dashboard():
 
         return render_template(
             "ojt_dashboard.html",
+            dashboard_date=datetime.now(timezone(timedelta(hours=8))).date(),
             full_name=session.get("full_name", "OJT"),
             pending_requests=pending_requests,
+            longest_wait=oldest["wait_label"] if oldest and oldest["wait_seconds"] is not None else None,
             assigned_requests=assigned_requests,
             request_history=request_history,
             waiting_count=waiting_count,
@@ -1329,13 +1443,16 @@ def update_request_status(request_id, action):
         "accept": (("Pending",), "Accepted"),
         "progress": (("Accepted",), "In Progress"),
         "complete": (("In Progress",), "Completed"),
-        "cancel": (("Accepted", "In Progress"), "Cancelled")
+        "cancel": (("Pending", "Accepted", "In Progress"), "Cancelled")
     }
 
     if action not in allowed_actions:
         return "Invalid request action.", 400
 
     allowed_statuses, new_status = allowed_actions[action]
+    cancel_reason = request.form.get("cancel_reason", "").strip() if action == "cancel" else ""
+    if action == "cancel" and "cancel_reason" in request.form and not 0 < len(cancel_reason) <= 500:
+        return "Enter a cancellation reason of 1 to 500 characters.", 400
 
     connection = None
     cursor = None
@@ -1362,7 +1479,12 @@ def update_request_status(request_id, action):
         if current_status not in allowed_statuses:
             return "Request status no longer allows this action.", 400
 
-        if action == "accept":
+        if action == "cancel" and request.form.get("expected_status", current_status) != current_status:
+            return "Request status changed. Open the request again before cancelling.", 409
+        if action == "cancel" and current_status == "Pending" and not cancel_reason:
+            return "Enter a cancellation reason.", 400
+
+        if current_status == "Pending":
             cursor.execute(
                 """
                 UPDATE requests
@@ -1395,6 +1517,12 @@ def update_request_status(request_id, action):
             connection.rollback()
             return "Request status could not be updated.", 409
 
+        if cancel_reason:
+            cursor.execute(
+                "INSERT INTO comments (request_id, user_id, comment_text) VALUES (%s, %s, %s)",
+                (request_id, session["user_id"], f"Cancellation reason: {cancel_reason}")
+            )
+
         save_request_notification(
             cursor, student_request["user_id"], request_id, "Request Update",
             f"Your request #{request_id} was cancelled by the assigned OJT."
@@ -1402,6 +1530,8 @@ def update_request_status(request_id, action):
         )
 
         connection.commit()
+        if action in ("progress", "complete") and request.form.get("return_to") == "assigned":
+            return redirect(url_for("ojt_dashboard", _anchor="assigned"))
         return redirect(url_for("ojt_request_detail", request_id=request_id))
 
     except Exception as error:
@@ -1552,12 +1682,24 @@ def student_request_details(request_id):
 
             if comment_text:
                 cursor.execute(
+                    "SELECT assigned_to FROM requests WHERE request_id = %s AND user_id = %s FOR UPDATE",
+                    (request_id, session["user_id"])
+                )
+                assignment = cursor.fetchone()
+                if not assignment:
+                    return "Request not found.", 404
+                cursor.execute(
                     """
                     INSERT INTO comments (request_id, user_id, comment_text)
                     VALUES (%s, %s, %s)
                     """,
                     (request_id, session["user_id"], comment_text)
                 )
+                if assignment["assigned_to"]:
+                    save_request_notification(
+                        cursor, assignment["assigned_to"], request_id, "New requester message",
+                        f"REQ-{request_id}: The requester sent a new message."
+                    )
                 connection.commit()
 
         cursor.execute(
@@ -1581,7 +1723,7 @@ def student_request_details(request_id):
         if request.args.get("view") == "conversation":
             return render_template(
                 "request_conversation.html", request=request_detail, comments=comments,
-                is_ojt=False
+                is_ojt=False, last_comment_id=max((comment["comment_id"] for comment in comments), default=0)
             ), 200, {"Cache-Control": "no-store"}
 
         return render_template(
@@ -1606,6 +1748,22 @@ def student_request_details(request_id):
             connection.close()
 
 
+def fetch_pending_registrations(cursor):
+    cursor.execute(
+        """
+        SELECT user_id, full_name, school_id, email, requested_role, created_at,
+               GREATEST(0, TIMESTAMPDIFF(SECOND, created_at, NOW())) AS wait_seconds
+        FROM users
+        WHERE account_status = 'Pending' AND requested_role IS NOT NULL
+        ORDER BY created_at DESC, user_id DESC
+        """
+    )
+    users = cursor.fetchall()
+    for user in users:
+        user["wait_label"] = format_request_wait(user["wait_seconds"])
+    return users
+
+
 # Admin dashboard - view pending registrations
 @app.route("/admin/dashboard")
 def admin_dashboard():
@@ -1625,22 +1783,7 @@ def admin_dashboard():
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
 
-        # Get all accounts waiting for approval
-        cursor.execute("""
-            SELECT
-                user_id,
-                full_name,
-                school_id,
-                email,
-                requested_role,
-                created_at
-            FROM users
-            WHERE account_status = 'Pending'
-            AND requested_role IS NOT NULL
-            ORDER BY created_at DESC
-        """)
-
-        pending_users = cursor.fetchall()
+        pending_users = fetch_pending_registrations(cursor)
 
         pending_count = len(pending_users)
 
@@ -1658,6 +1801,7 @@ def admin_dashboard():
 
         return render_template(
             "admin_dashboard.html",
+            dashboard_date=datetime.now(timezone(timedelta(hours=8))).date(),
             pending_users=pending_users,
             pending_count=pending_count,
             approved_count=approved_count,
@@ -1704,15 +1848,7 @@ def admin_pending_accounts():
     try:
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
-        cursor.execute(
-            """
-            SELECT user_id, full_name, school_id, email, requested_role, created_at
-            FROM users
-            WHERE account_status = 'Pending' AND requested_role IS NOT NULL
-            ORDER BY created_at DESC
-            """
-        )
-        users = cursor.fetchall()
+        users = fetch_pending_registrations(cursor)
 
         return render_template(
             "admin_accounts.html",
@@ -1830,7 +1966,55 @@ def admin_rejected_accounts():
             connection.close()
 
 
-# Admin action - approve or reject an account
+@app.route("/admin/approved/<int:user_id>/delete", methods=["GET", "POST"])
+def delete_approved_student(user_id):
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+    if session.get("role") != "admin":
+        return "Access denied. Administrator only.", 403
+
+    deleting = request.method == "POST"
+    if deleting:
+        token = session.get("student_delete_token", "")
+        submitted_token = request.form.get("delete_token", "")
+        if not token or not secrets.compare_digest(token.encode("ascii"), submitted_token.encode("utf-8")):
+            return "Open the deletion confirmation again.", 400
+
+    try:
+        with get_db_connection() as connection, connection.cursor(dictionary=True) as cursor:
+            cursor.execute(
+                """
+                SELECT user_id, full_name, school_id
+                FROM users
+                WHERE user_id = %s AND account_status = 'Approved' AND role = 'student'
+                """ + (" FOR UPDATE" if deleting else ""),
+                (user_id,)
+            )
+            student = cursor.fetchone()
+            if not student:
+                return "Approved student account not found.", 404
+
+            if not deleting:
+                token = session.get("student_delete_token")
+                if not token:
+                    token = secrets.token_hex(32)
+                    session["student_delete_token"] = token
+                return render_template("admin_delete_student.html", student=student, delete_token=token)
+
+            # Request comments and account verification records use foreign-key cascades.
+            cursor.execute("DELETE FROM comments WHERE user_id = %s", (user_id,))
+            cursor.execute("DELETE FROM requests WHERE user_id = %s", (user_id,))
+            cursor.execute("DELETE FROM users WHERE user_id = %s", (user_id,))
+            connection.commit()
+            flash("Student account permanently deleted.")
+            return redirect(url_for("admin_approved_accounts"))
+
+    except Exception as error:
+        print("Student account deletion error:", error)
+        return "Unable to delete this student account.", 500
+
+
+# Admin action - approve, reject, or reopen an account
 @app.route("/admin/review/<int:user_id>", methods=["POST"])
 def review_account(user_id):
 
@@ -1845,6 +2029,8 @@ def review_account(user_id):
     # Get the action and assigned role from the form
     action = request.form.get("action", "").strip()
     assigned_role = request.form.get("assigned_role", "").strip()
+    if action not in ("approve", "reject", "reopen"):
+        return "Invalid administrator action.", 400
 
     connection = None
     cursor = None
@@ -1853,22 +2039,34 @@ def review_account(user_id):
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
 
-        # Check whether this account is still pending
+        expected_status = "Rejected" if action == "reopen" else "Pending"
         cursor.execute(
             """
             SELECT user_id
             FROM users
             WHERE user_id = %s
-            AND account_status = 'Pending'
+            AND account_status = %s
             AND requested_role IS NOT NULL
+            FOR UPDATE
             """,
-            (user_id,)
+            (user_id, expected_status)
         )
 
-        pending_user = cursor.fetchone()
-
-        if not pending_user:
+        if not cursor.fetchone():
             return "Account not found or already reviewed.", 404
+
+        if action == "reopen":
+            cursor.execute(
+                """
+                UPDATE users
+                SET account_status = 'Pending', role = NULL,
+                    approved_at = NULL, approved_by = NULL
+                WHERE user_id = %s
+                """,
+                (user_id,)
+            )
+            connection.commit()
+            return redirect(url_for("admin_pending_accounts", _anchor=f"registration-{user_id}"))
 
         # Approve the account using the role selected by admin
         if action == "approve":
@@ -1926,9 +2124,6 @@ def review_account(user_id):
                     "Your registration was rejected. Please contact the administrator."
                 )
             )
-
-        else:
-            return "Invalid administrator action.", 400
 
         connection.commit()
 

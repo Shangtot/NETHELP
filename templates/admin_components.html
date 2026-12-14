@@ -1,12 +1,77 @@
-{% from 'portal_components.html' import icon, date_label %}
+{% from 'portal_components.html' import date_label, icon %}
+
+{% macro role_label(role) -%}
+    {{ 'OJT' if role == 'ojt' else role|default('Unassigned', true)|capitalize }}
+{%- endmacro %}
+
+{% macro pending_accounts_table(users, preview=false) %}
+<div class="portal-table-wrap registration-table-wrap" role="region" aria-label="Pending registrations" tabindex="0">
+    <table class="portal-table registration-table" role="table">
+        <thead role="rowgroup"><tr role="row">
+            <th role="columnheader" scope="col">Account</th>
+            <th role="columnheader" scope="col">School ID</th>
+            <th role="columnheader" scope="col">Waiting</th>
+            {% if preview %}
+                <th role="columnheader" scope="col">Requested role</th>
+            {% else %}
+                <th class="registration-control" role="columnheader" scope="col">Approve as</th>
+                <th class="registration-control" role="columnheader" scope="col">Decision</th>
+            {% endif %}
+        </tr></thead>
+        <tbody role="rowgroup">
+            {% for user in users %}
+                {% set form_id = 'review-registration-' ~ user.user_id %}
+                {% set row_id = 'registration-' ~ user.user_id %}
+                <tr role="row"{% if preview %} class="registration-preview-row"{% else %} id="{{ row_id }}" tabindex="-1"{% endif %}>
+                    <td role="cell" data-label="Account">
+                        {% if preview %}
+                            <a class="registration-account-link" href="{{ url_for('admin_pending_accounts', _anchor=row_id) }}">{{ user.full_name }}</a>
+                        {% else %}
+                            <strong>{{ user.full_name }}</strong>
+                        {% endif %}
+                        <small>{{ user.email }}</small>
+                    </td>
+                    <td role="cell" data-label="School ID">{{ user.school_id }}</td>
+                    <td role="cell" data-label="Waiting"><div>
+                        <strong>{{ user.wait_label|default('Unknown') }}</strong>
+                        {% if user.created_at %}<small>Since {{ date_label(user.created_at, '%b %d') }}</small>{% endif %}
+                    </div></td>
+                    {% if preview %}
+                    <td role="cell" data-label="Requested role">{{ role_label(user.requested_role) }}</td>
+                    {% else %}
+                    <td class="registration-control" role="cell" data-label="Approve as"><div class="registration-role">
+                        <div class="registration-role-select">
+                            <select name="assigned_role" form="{{ form_id }}" aria-label="Approve {{ user.full_name }} as">
+                                {% for role, label in [('student', 'Student'), ('instructor', 'Instructor'), ('ojt', 'OJT')] %}
+                                    <option value="{{ role }}"{% if user.requested_role == role %} selected{% endif %}>{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                            {{ icon('chevron') }}
+                        </div>
+                        <small>Requested: {{ role_label(user.requested_role) }}</small>
+                    </div></td>
+                    <td class="registration-control" role="cell" data-label="Decision">
+                        <form id="{{ form_id }}" class="review-actions" method="post" action="{{ url_for('review_account', user_id=user.user_id) }}">
+                            <button class="button button-secondary" type="submit" name="action" value="reject" onclick="return confirm('Reject this account?');" aria-label="Reject {{ user.full_name }}">Reject</button>
+                            <button class="button" type="submit" name="action" value="approve" aria-label="Approve {{ user.full_name }}">Approve</button>
+                        </form>
+                    </td>
+                    {% endif %}
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endmacro %}
+
 {% macro accounts_table(users, view) %}
 <div class="portal-table-wrap" role="region" aria-label="Account list" tabindex="0">
     <table class="portal-table" role="table">
         <thead role="rowgroup"><tr role="row">
             <th role="columnheader" scope="col">Account</th><th role="columnheader" scope="col">School ID</th>
             <th role="columnheader" scope="col">{{ 'Assigned role' if view == 'approved' else 'Requested role' }}</th>
-            <th role="columnheader" scope="col">{{ 'Submitted' if view == 'pending' else 'Reviewed' }}</th>
-            {% if view == 'pending' %}<th role="columnheader" scope="col">Review</th>{% endif %}
+            <th role="columnheader" scope="col">Reviewed</th>
+            {% if view in ['approved', 'rejected'] %}<th role="columnheader" scope="col">Actions</th>{% endif %}
         </tr></thead>
         <tbody role="rowgroup">
         {% for user in users %}
@@ -14,19 +79,23 @@
                 <td role="cell" data-label="Account"><strong>{{ user.full_name }}</strong><small>{{ user.email }}</small></td>
                 <td role="cell" data-label="School ID">{{ user.school_id }}</td>
                 {% set role = (user.role or user.requested_role) if view == 'approved' else user.requested_role %}
-                <td role="cell" data-label="{{ 'Assigned role' if view == 'approved' else 'Requested role' }}"><span class="status-pill">{{ 'OJT' if role == 'ojt' else role|default('Unassigned', true)|capitalize }}</span></td>
-                <td role="cell" data-label="{{ 'Submitted' if view == 'pending' else 'Reviewed' }}">{{ date_label(user.created_at if view == 'pending' else user.approved_at) }}</td>
-                {% if view == 'pending' %}
-                    <td role="cell" data-label="Review">
-                        <form class="review-actions" method="post" action="{{ url_for('review_account', user_id=user.user_id) }}">
-                            <select name="assigned_role" aria-label="Assign role for {{ user.full_name }}">
-                                {% for value, label in [('student', 'Student'), ('instructor', 'Instructor'), ('ojt', 'OJT')] %}
-                                    <option value="{{ value }}" {% if user.requested_role == value %}selected{% endif %}>{{ label }}</option>
-                                {% endfor %}
-                            </select>
-                            <button class="button button-secondary icon-button" type="submit" name="action" value="approve" aria-label="Approve {{ user.full_name }}" title="Approve">{{ icon('check') }}</button>
-                            <button class="button button-secondary icon-button reject-button" type="submit" name="action" value="reject" onclick="return confirm('Reject this account?');" aria-label="Reject {{ user.full_name }}" title="Reject">{{ icon('close') }}</button>
-                        </form>
+                <td role="cell" data-label="{{ 'Assigned role' if view == 'approved' else 'Requested role' }}"><span class="status-pill">{{ role_label(role) }}</span></td>
+                <td role="cell" data-label="Reviewed">{{ date_label(user.approved_at) }}</td>
+                {% if view == 'rejected' %}
+                    <td role="cell" data-label="Actions">
+                        {% if user.requested_role %}
+                            <form method="post" action="{{ url_for('review_account', user_id=user.user_id) }}">
+                                <button class="button button-secondary icon-button" type="submit" name="action" value="reopen"
+                                    aria-label="Reopen {{ user.full_name }} for review" title="Reopen for review">{{ icon('history') }}</button>
+                            </form>
+                        {% endif %}
+                    </td>
+                {% elif view == 'approved' %}
+                    <td role="cell" data-label="Actions">
+                        {% if user.role == 'student' %}
+                            <a class="button button-secondary icon-button" href="{{ url_for('delete_approved_student', user_id=user.user_id) }}"
+                                aria-label="Delete {{ user.full_name }} permanently" title="Delete student account">{{ icon('trash') }}</a>
+                        {% endif %}
                     </td>
                 {% endif %}
             </tr>

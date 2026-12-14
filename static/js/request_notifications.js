@@ -1,11 +1,11 @@
 const notificationPanel = document.querySelector('[data-notifications-url]');
-const notificationCount = document.querySelector('[data-view-link="notifications"] b');
+const notificationCount = document.querySelector('[data-unread-badge]');
 const requestDialog = document.querySelector('[data-request-dialog]');
 const conversation = requestDialog.querySelector('[data-dialog-conversation]');
 const dialogStatus = requestDialog.querySelector('[data-dialog-status]');
 const replyForm = requestDialog.querySelector('[data-dialog-reply]');
 const replyInput = replyForm.elements.comment_text;
-const sendButton = replyForm.querySelector('button');
+const sendButton = replyForm.querySelector('button[type="submit"]');
 let openRequest;
 let opener;
 let notificationHtml;
@@ -19,6 +19,29 @@ async function fetchFragment(url, options) {
 function showDialogStatus(message) {
     dialogStatus.textContent = message;
     dialogStatus.hidden = !message;
+}
+
+async function markConversationRead(request) {
+    if (document.hidden || request.readPending) return;
+    const marker = conversation.querySelector('[data-read-url]');
+    if (!marker) return;
+    const {readUrl, requestStatus, lastCommentId} = marker.dataset;
+    const version = `${requestStatus}:${lastCommentId}`;
+    if (request.readVersion === version) return;
+
+    request.readPending = true;
+    try {
+        await fetchFragment(readUrl, {
+            method: 'POST',
+            body: new URLSearchParams({status: requestStatus, last_comment_id: lastCommentId})
+        });
+        request.readVersion = version;
+        refreshNotificationList();
+    } catch {
+        // Retry after loading the current conversation if a newer update arrived.
+    } finally {
+        request.readPending = false;
+    }
 }
 
 async function refreshConversation(request, body) {
@@ -40,6 +63,7 @@ async function refreshConversation(request, body) {
         if (sending) replyForm.reset();
         replyForm.hidden = false;
         showDialogStatus('');
+        markConversationRead(request);
     } catch {
         if (openRequest === request && (sending || !request.html)) {
             showDialogStatus(sending ? 'Could not send the message. Please try again.' : 'Could not load this request. Retrying shortly.');
@@ -89,20 +113,22 @@ replyForm.addEventListener('submit', async event => {
 
 requestDialog.addEventListener('close', () => {
     openRequest = undefined;
-    opener?.focus();
+    const link = [...notificationPanel.querySelectorAll('[data-request-notification]')]
+        .find(item => item.href === opener?.href);
+    link?.focus();
     checkRequesterUpdates();
 });
 
 async function refreshNotifications() {
     const html = await fetchFragment(notificationPanel.dataset.notificationsUrl);
     const current = notificationPanel.firstElementChild;
-    if (openRequest || notificationHtml === html) return;
+    if (notificationHtml === html) return;
 
     const template = document.createElement('template');
     template.innerHTML = html;
     const next = template.content.firstElementChild;
     const focused = document.activeElement;
-    const focusLink = focused.closest('[data-request-notification]');
+    const focusLink = focused?.closest('[data-request-notification]');
     const restoreFocus = notificationPanel.contains(focused) && (
         focusLink
             ? [...next.querySelectorAll('[data-request-notification]')].find(link => link.href === focusLink.href)
@@ -110,25 +136,36 @@ async function refreshNotifications() {
     );
     current.replaceWith(next);
     notificationHtml = html;
-    if (notificationCount) notificationCount.textContent = next.dataset.unread;
+    if (notificationCount) {
+        notificationCount.textContent = next.dataset.unread;
+        notificationCount.hidden = Number(next.dataset.unread) === 0;
+    }
     if (restoreFocus) restoreFocus.focus({preventScroll: true});
 }
 
 let refreshingNotifications = false;
-async function checkRequesterUpdates() {
-    if (openRequest) {
-        refreshConversation(openRequest);
+let notificationRefreshQueued = false;
+async function refreshNotificationList() {
+    if (refreshingNotifications) {
+        notificationRefreshQueued = true;
+        return;
     }
-    if (!refreshingNotifications) {
-        refreshingNotifications = true;
-        try {
-            await refreshNotifications();
-        } catch {
-            // Keep the current notification list and retry on the next interval.
-        } finally {
-            refreshingNotifications = false;
+    refreshingNotifications = true;
+    try {
+        await refreshNotifications();
+    } catch {
+        // Keep the current notification list and retry on the next interval.
+    } finally {
+        refreshingNotifications = false;
+        if (notificationRefreshQueued) {
+            notificationRefreshQueued = false;
+            refreshNotificationList();
         }
     }
+}
+function checkRequesterUpdates() {
+    if (openRequest) refreshConversation(openRequest);
+    refreshNotificationList();
 }
 window.addEventListener('request-updates', checkRequesterUpdates);
 window.setInterval(checkRequesterUpdates, 10000);
