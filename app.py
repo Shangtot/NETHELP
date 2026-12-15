@@ -852,16 +852,20 @@ def reset_password():
     return render_template("reset_password.html")
 
 
+def notification_request_id(notification):
+    if notification["title"] in ("Request Submitted", "Request Update", "New OJT message"):
+        match = re.match(r"(?:REQ-(\d+):|Your request #(\d+) )", notification["message"])
+        if match:
+            return int(match.group(1) or match.group(2))
+    return None
+
+
 def latest_request_notifications(notifications):
     visible = []
     seen_requests = set()
 
     for notification in notifications:
-        request_id = None
-        if notification["title"] in ("Request Submitted", "Request Update", "New OJT message"):
-            match = re.match(r"(?:REQ-(\d+):|Your request #(\d+) )", notification["message"])
-            if match:
-                request_id = int(match.group(1) or match.group(2))
+        request_id = notification_request_id(notification)
 
         if request_id is not None:
             if request_id in seen_requests:
@@ -1008,7 +1012,6 @@ def dashboard():
     try:
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
-        new_request_id = None
         duplicate_request_id = None
 
         if request.method == "POST":
@@ -1075,7 +1078,13 @@ def dashboard():
                         f"REQ-{new_request_id}: Your {assistance_type} request was submitted and is now Pending."
                     )
                 )
-            connection.commit()
+                connection.commit()
+                flash({
+                    "request_id": new_request_id,
+                    "title": "Request submitted",
+                    "description": f"REQ-{new_request_id} · {assistance_type}"
+                }, "request-toast")
+                return redirect(url_for("dashboard"), code=303)
 
         cursor.execute(
             """
@@ -1092,15 +1101,13 @@ def dashboard():
 
         unread_count = sum(1 for notification in notifications if not notification["is_read"])
 
-        if request.method == "GET" and request.args.get("view") == "notifications":
-            return render_template(
-                "request_notifications.html", notifications=notifications, unread=unread_count
-            ), 200, {"Cache-Control": "no-store"}
-
+        notifications_only = request.method == "GET" and request.args.get("view") == "notifications"
+        request_fields = "request_id, status" if notifications_only else (
+            "request_id, status, assistance_type, building, floor, room, description, created_at, updated_at"
+        )
         cursor.execute(
-            """
-            SELECT request_id, assistance_type, building, floor, room, description,
-                   status, created_at, updated_at
+            f"""
+            SELECT {request_fields}
             FROM requests
             WHERE user_id = %s
             ORDER BY created_at DESC
@@ -1108,6 +1115,16 @@ def dashboard():
             (session["user_id"],)
         )
         student_requests = cursor.fetchall()
+        request_statuses = {item["request_id"]: item["status"] for item in student_requests}
+        for notification in notifications:
+            notification["request_status"] = request_statuses.get(notification["request_id"], "")
+
+        if "notification_delete_token" not in session:
+            session["notification_delete_token"] = secrets.token_hex(32)
+        if notifications_only:
+            return render_template(
+                "request_notifications.html", notifications=notifications, unread=unread_count
+            ), 200, {"Cache-Control": "no-store"}
 
         return render_template(
             "dashboard.html",
@@ -1116,8 +1133,6 @@ def dashboard():
             notifications=notifications,
             unread_notifications=unread_count,
             requests=student_requests,
-            success="Request submitted successfully." if new_request_id else "",
-            submitted_request=next((item for item in student_requests if item["request_id"] == new_request_id), None),
             error="You already have an active request for this assistance and location." if duplicate_request_id else None,
             duplicate_request_id=duplicate_request_id
         )
@@ -1135,6 +1150,84 @@ def dashboard():
 
         if connection and connection.is_connected():
             connection.close()
+
+
+@app.post("/notifications/delete")
+def delete_notifications():
+    user_id = session.get("user_id")
+    if not user_id or session.get("role") not in ("student", "instructor"):
+        return "", 403
+
+    token = session.get("notification_delete_token")
+    submitted_token = request.form.get("delete_token", "")
+    if not token or not secrets.compare_digest(token.encode("ascii"), submitted_token.encode("utf-8")):
+        return "Reload Notifications and try again.", 400
+    if request.form.get("confirm_request_deletion") != "1":
+        return "Confirm deletion of the notifications and their linked requests.", 400
+
+    single_id = request.form.get("notification_id")
+    clear_all = request.form.get("scope") == "all" and single_id is None
+    selections = [single_id] if single_id is not None else request.form.getlist("notification_ids")
+    if not clear_all and (not selections or any(not item.isascii() or not item.isdigit() for item in selections)):
+        return "Select a notification to delete.", 400
+
+    with get_db_connection() as connection, connection.cursor(dictionary=True) as cursor:
+        cursor.execute(
+            "SELECT notification_id, title, message FROM notifications WHERE user_id = %s",
+            (user_id,)
+        )
+        rows = [(item["notification_id"], notification_request_id(item)) for item in cursor.fetchall()]
+        selected = set(selections)
+        selected_rows = [(notification_id, request_id) for notification_id, request_id in rows
+                         if clear_all or str(notification_id) in selected]
+        request_ids = sorted({request_id for _, request_id in selected_rows if request_id is not None})
+        if request_ids:
+            placeholders = ", ".join(["%s"] * len(request_ids))
+            # Lock requests before touching their notifications, as status and comment updates do.
+            cursor.execute(
+                f"""
+                SELECT request_id FROM requests
+                WHERE user_id = %s AND request_id IN ({placeholders})
+                ORDER BY request_id FOR UPDATE
+                """,
+                (user_id, *request_ids)
+            )
+            owned_request_ids = [item["request_id"] for item in cursor.fetchall()]
+            if owned_request_ids:
+                placeholders = ", ".join(["%s"] * len(owned_request_ids))
+                cursor.execute(
+                    f"""
+                    DELETE n FROM notifications n
+                    JOIN requests r ON n.user_id IN (r.user_id, r.assigned_to)
+                    WHERE r.user_id = %s AND r.request_id IN ({placeholders})
+                      AND n.title IN ('Request Submitted', 'Request Update', 'New OJT message', 'New requester message')
+                      AND (n.message LIKE CONCAT('REQ-', r.request_id, ':%%')
+                           OR n.message LIKE CONCAT('Your request #', r.request_id, ' %%'))
+                    """,
+                    (user_id, *owned_request_ids)
+                )
+                # Request comments are removed by the request's foreign key cascade.
+                cursor.execute(
+                    f"DELETE FROM requests WHERE user_id = %s AND request_id IN ({placeholders})",
+                    (user_id, *owned_request_ids)
+                )
+
+        # Include older notifications in the same group, even if the request was already removed.
+        selected_ids = {notification_id for notification_id, _ in selected_rows}
+        selected_requests = set(request_ids)
+        ids = [notification_id for notification_id, request_id in rows
+               if notification_id in selected_ids or request_id in selected_requests]
+        if ids:
+            placeholders = ", ".join(["%s"] * len(ids))
+            cursor.execute(
+                f"DELETE FROM notifications WHERE user_id = %s AND notification_id IN ({placeholders})",
+                (user_id, *ids)
+            )
+        connection.commit()
+
+    if request.accept_mimetypes.best == "application/json":
+        return "", 204
+    return redirect(url_for("dashboard", _anchor="notifications"))
 
 
 @app.route("/notifications/read-all", methods=["POST"])
@@ -1272,7 +1365,11 @@ def cancel_request(request_id):
             f"Your request #{request_id} is now Cancelled."
         )
         connection.commit()
-
+        flash({
+            "request_id": request_id,
+            "title": "Request cancelled",
+            "description": f"REQ-{request_id}"
+        }, "request-toast")
         return redirect(url_for("dashboard"))
 
     except Exception as error:
@@ -1526,7 +1623,7 @@ def update_request_status(request_id, action):
 
     allowed_statuses, new_status = allowed_actions[action]
     cancel_reason = request.form.get("cancel_reason", "").strip() if action == "cancel" else ""
-    if action == "cancel" and "cancel_reason" in request.form and not 0 < len(cancel_reason) <= 500:
+    if action == "cancel" and not 0 < len(cancel_reason) <= 500:
         return "Enter a cancellation reason of 1 to 500 characters.", 400
 
     connection = None
@@ -1556,8 +1653,6 @@ def update_request_status(request_id, action):
 
         if action == "cancel" and request.form.get("expected_status", current_status) != current_status:
             return "Request status changed. Open the request again before cancelling.", 409
-        if action == "cancel" and current_status == "Pending" and not cancel_reason:
-            return "Enter a cancellation reason.", 400
 
         if current_status == "Pending":
             cursor.execute(
@@ -1781,6 +1876,7 @@ def student_request_details(request_id):
             """
             SELECT
                 c.comment_id,
+                c.user_id,
                 c.comment_text,
                 c.created_at,
                 u.full_name,
@@ -1794,18 +1890,28 @@ def student_request_details(request_id):
         )
 
         comments = cursor.fetchall()
+        cancellation_reason = None
+        if request_detail["status"] == "Cancelled":
+            cancellation_reason = next((
+                comment["comment_text"].removeprefix(CANCELLATION_REASON_PREFIX).strip()
+                for comment in reversed(comments)
+                if comment["role"] == "ojt" and comment["user_id"] == request_detail["assigned_to"]
+                and comment["comment_text"].startswith(CANCELLATION_REASON_PREFIX)
+            ), None)
 
         if request.args.get("view") == "conversation":
             return render_template(
                 "request_conversation.html", request=request_detail, comments=comments,
-                is_ojt=False, last_comment_id=max((comment["comment_id"] for comment in comments), default=0)
+                is_ojt=False, last_comment_id=max((comment["comment_id"] for comment in comments), default=0),
+                cancellation_reason=cancellation_reason
             ), 200, {"Cache-Control": "no-store"}
 
         return render_template(
             "request_details.html",
             full_name=session.get("full_name", "Student"),
             request=request_detail,
-            comments=comments
+            comments=comments,
+            cancellation_reason=cancellation_reason
         )
 
     except Exception as error:

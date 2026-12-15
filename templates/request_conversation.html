@@ -6,5 +6,6 @@
         <p>{{ status_pill(request.status) }}{% if request.ojt_name %} · {{ request.ojt_name }}{% endif %}</p>
     </div>
 </div>
+{% include 'request_cancellation_reason.html' %}
 <h3 class="dialog-conversation-heading">Conversation</h3>
 {% include 'conversation_thread.html' %}

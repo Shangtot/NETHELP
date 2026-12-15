@@ -91,6 +91,7 @@
                     <li class="step-cancelled" aria-current="step"><span class="step-marker" aria-hidden="true">{{ icon('close') }}</span>Cancelled</li>
                 {% endif %}
             </ol>
+            {% if not is_ojt %}{% include 'request_cancellation_reason.html' %}{% endif %}
             <dl class="request-assignee">
                 <dt>Assigned to</dt>
                 <dd>{{ assignee or 'Awaiting assignment' }}</dd>

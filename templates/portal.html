@@ -62,7 +62,15 @@
         {% block content %}{% endblock %}
     </main>
     {% if portal_role in ['requester', 'ojt'] %}
-        <div class="request-alerts" data-request-alerts="{{ url_for('request_alerts') }}" data-role="{{ portal_role }}" aria-live="polite" aria-atomic="false"></div>
+        <div class="request-alerts" data-request-alerts="{{ url_for('request_alerts') }}" data-role="{{ portal_role }}" aria-live="polite" aria-atomic="false">
+            {% if portal_role == 'requester' and not request.headers.get('X-NETHELP-Live') %}
+                {% for toast in get_flashed_messages(category_filter=['request-toast']) %}
+                    <a class="request-alert" href="{{ url_for('student_request_details', request_id=toast.request_id) }}">
+                        <strong>{{ toast.title }}</strong><span>{{ toast.description }}</span>
+                    </a>
+                {% endfor %}
+            {% endif %}
+        </div>
     {% endif %}
 </body>
 </html>

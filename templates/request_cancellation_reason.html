@@ -1,0 +1,6 @@
+{% if request.status == 'Cancelled' %}
+<dl class="request-cancellation-reason">
+    <dt>Cancellation reason</dt>
+    <dd>{{ cancellation_reason or 'No reason was recorded for this request.' }}</dd>
+</dl>
+{% endif %}

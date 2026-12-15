@@ -88,16 +88,31 @@ function syncHistoryAlerts(requests) {
     historyAlerts.querySelector('summary').setAttribute('aria-label', unread ? 'Request alerts, unread updates' : 'Request alerts');
 }
 
-function showRequestAlert(item, title, url = item.url) {
-    const toast = createAlertLink(item, title, url);
-    toast.className = 'request-alert';
-    if (!item.unread_requester_message) addHistoryAlert(item, title, url);
-    alertTray.prepend(toast);
-    if (alertTray.children.length > 3) alertTray.lastElementChild.remove();
+function dismissRequestToastLater(toast) {
     setTimeout(() => {
         if (document.activeElement === toast) toast.addEventListener('blur', () => toast.remove(), {once: true});
         else toast.remove();
     }, 10000);
+}
+
+function addRequestToast(toast) {
+    toast.className = 'request-alert';
+    alertTray.prepend(toast);
+    if (alertTray.children.length > 3) alertTray.lastElementChild.remove();
+    dismissRequestToastLater(toast);
+}
+
+function showPortalToast(message) {
+    const toast = document.createElement('div');
+    toast.textContent = message;
+    addRequestToast(toast);
+}
+
+alertTray.querySelectorAll('.request-alert').forEach(dismissRequestToastLater);
+
+function showRequestAlert(item, title, url = item.url) {
+    if (!item.unread_requester_message) addHistoryAlert(item, title, url);
+    addRequestToast(createAlertLink(item, title, url));
 
     if ((!document.hasFocus() || document.hidden) && canNotify && Notification.permission === 'granted') {
         try {
@@ -146,9 +161,9 @@ async function checkRequests() {
         if (!response.ok) return;
         const requests = await response.json();
         const current = new Map(requests.map(item => [item.request_id, item]));
+        let changed = !previousRequests || current.size !== previousRequests.size ||
+            [...previousRequests.keys()].some(id => !current.has(id));
         if (previousRequests) {
-            let changed = current.size !== previousRequests.size ||
-                [...previousRequests.keys()].some(id => !current.has(id));
             for (const item of requests) {
                 const previous = previousRequests.get(item.request_id);
                 const statusChanged = previous?.status !== item.status ||
@@ -158,20 +173,21 @@ async function checkRequests() {
 
                 if (isSupport && !previous && item.status === 'Pending') {
                     showRequestAlert(item, 'New support request');
+                } else if (!isSupport && statusChanged) {
+                    const title = !previous && item.status === 'Pending' ? 'Request submitted' : `Request ${item.status.toLowerCase()}`;
+                    showRequestAlert(item, title);
                 } else if (newMessage && (previous || item.unread_requester_message)) {
                     if (isSupport && item.unread_requester_message) {
                         showRequestAlert(item, `Message from ${item.requester_name}`, `${item.url}#request-detail-thread`);
                     } else if (!isSupport) {
                         showRequestAlert(item, 'New OJT message');
                     }
-                } else if (!isSupport && previous && statusChanged) {
-                    showRequestAlert(item, `Request ${item.status.toLowerCase()}`);
                 }
             }
-            if (changed) window.dispatchEvent(new Event('request-updates'));
         }
         syncHistoryAlerts(requests);
         previousRequests = current;
+        if (changed) window.dispatchEvent(new Event('request-updates'));
         markVisibleOjtConversation();
     } catch {
         // Retry on the next check if the server is temporarily unavailable.

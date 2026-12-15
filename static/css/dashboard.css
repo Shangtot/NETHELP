@@ -99,11 +99,12 @@ body.portal {
 .request-alerts {
     position: fixed;
     z-index: 5;
-    right: max(12px, env(safe-area-inset-right));
+    left: max(12px, env(safe-area-inset-left));
     bottom: max(12px, env(safe-area-inset-bottom));
     display: grid;
     gap: 8px;
     width: min(20rem, calc(100% - 24px));
+    pointer-events: none;
 }
 .portal .request-alert {
     display: grid;
@@ -117,6 +118,7 @@ body.portal {
     box-shadow: 0 5px 18px #30101a26;
     text-decoration: none;
     overflow-wrap: anywhere;
+    pointer-events: auto;
 }
 .request-alert span { color: var(--muted); font-size: 13px; }
 
@@ -419,8 +421,21 @@ body.portal {
 .location-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .location-grid label { display: grid; gap: 5px; }
 .form-actions { justify-content: flex-end; }
-.notification-row { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 14px 18px; border-top: 1px solid var(--line); }
-.notification-header .button { min-height: 44px; }
+.notification-tools, .notification-actions, .notification-actions form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.notification-tools label { color: var(--muted); font-size: 12px; font-weight: 700; }
+.notification-tools select { width: auto; min-height: 44px; }
+.notification-tools .icon-button, .portal .notification-delete { width: 44px; min-height: 44px; }
+.notification-tools .icon-button:disabled { opacity: .5; cursor: default; }
+.notification-row { position: relative; display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 14px 18px; border-top: 1px solid var(--line); }
+.notification-select, .notification-delete { position: relative; z-index: 1; }
+.notification-select { display: grid; place-items: center; width: 44px; height: 44px; cursor: pointer; }
+.notification-select input { width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--accent); }
+.notification-row .status-pill { margin-top: 6px; }
 .notification-panel { overflow: hidden; }
 .notification-panel .notification-row:first-child { border-top: 0; }
 .notification-row:last-child { border-radius: 0 0 13px 13px; }
@@ -443,6 +458,18 @@ body.portal {
 .request-dialog > .panel-heading { border-bottom: 1px solid var(--line); }
 .dialog-conversation { min-height: 0; overflow-y: auto; }
 .portal .dialog-conversation-heading, .portal .dialog-status { padding: 0 18px 12px; }
+.request-cancellation-reason {
+    display: block;
+    margin: 0 18px 14px;
+    padding: 12px;
+    border: 1px solid #e8d39c;
+    border-radius: 8px;
+    background: var(--light-yellow);
+    color: var(--yellow-ink);
+}
+.request-cancellation-reason dt { font-weight: 700; }
+.request-cancellation-reason dd { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.detail-aside-content .request-cancellation-reason { margin: 12px 0 0; }
 .portal .dialog-status { padding-top: 12px; }
 .request-dialog .conversation-form { padding-top: 10px; border-top: 1px solid var(--line); }
 
@@ -649,8 +676,11 @@ body.portal {
     .portal-table td:first-child::before { content: none; }
     .review-actions { flex-wrap: wrap; }
     .registration-table-wrap { padding-top: 12px; }
-    .notification-row { grid-template-columns: auto minmax(0, 1fr); }
-    .notification-row .status-pill { grid-column: 2; }
+    .notification-tools { display: grid; grid-template-columns: auto minmax(0, 1fr); width: 100%; }
+    .notification-tools select { width: 100%; }
+    .notification-actions { grid-column: 1 / -1; }
+    .notification-row { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; padding: 12px 10px; }
+    .notification-row > .metric-icon { display: none; }
 }
 @media (max-width: 360px) {
     .detail-fields, .assistance-grid { grid-template-columns: minmax(0, 1fr); }

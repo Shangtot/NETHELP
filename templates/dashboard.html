@@ -52,12 +52,6 @@
     </div>
 </div>
 
-{% if success %}
-    <div class="portal-notice notice-success" role="status">{{ icon('check') }}
-        <span>{{ success }}{% if submitted_request %} <a href="{{ url_for('student_request_details', request_id=submitted_request.request_id) }}">View REQ-{{ submitted_request.request_id }}</a>{% endif %}</span>
-    </div>
-{% endif %}
-
 <div class="workspace-view" id="dashboard" data-view="dashboard" data-title="Dashboard" data-title-in-view data-live-view>
     <section class="operations-banner workspace-banner">
         <div>

@@ -5,22 +5,59 @@
             <h1>Notifications</h1>
             <p>{% if unread %}{{ unread }} unread update{{ 's' if unread != 1 else '' }}{% else %}No unread updates{% endif %}</p>
         </div>
-        {% if unread %}
-            <form method="post" action="{{ url_for('mark_notifications_read') }}"><button class="button button-secondary" type="submit">{{ icon('check') }} Mark all as read</button></form>
+        {% if notifications %}
+        <div class="notification-tools">
+            <label for="notification-status">Status</label>
+            <select id="notification-status" data-notification-filter>
+                <option value="all">All updates</option>
+                <option value="completed">Completed</option>
+                <option value="cancelled">Cancelled</option>
+            </select>
+            <label for="notification-order">Sort</label>
+            <select id="notification-order" data-notification-order>
+                <option value="newest">Newest first</option>
+                <option value="oldest">Oldest first</option>
+            </select>
+            <div class="notification-actions">
+                {% if unread %}
+                <form method="post" action="{{ url_for('mark_notifications_read') }}">
+                    <button class="button button-secondary icon-button" type="submit" aria-label="Mark all as read" title="Mark all as read" id="read-all-notifications">{{ icon('check') }}</button>
+                </form>
+                {% endif %}
+                <form id="delete-notifications" method="post" action="{{ url_for('delete_notifications') }}">
+                    <input type="hidden" name="delete_token" value="{{ session.get('notification_delete_token', '') }}">
+                    <button class="button button-secondary icon-button" type="submit" name="scope" value="selected" id="delete-selected-notifications" aria-label="Delete selected notifications and linked requests" title="Delete selected notifications and linked requests" disabled>{{ icon('trash') }}</button>
+                    <button class="button button-secondary icon-button" type="submit" name="scope" value="all" id="clear-all-notifications" aria-label="Clear all notifications and delete linked requests" title="Clear all notifications and delete linked requests">{{ icon('clear-all') }}</button>
+                </form>
+            </div>
+        </div>
         {% endif %}
     </div>
     <section class="panel notification-panel" aria-label="Request updates">
+        {% if notifications %}
+        <div data-notification-rows>
         {% for notification in notifications %}
-            <article class="notification-row{% if not notification.is_read %} is-unread{% endif %}">
+            <article class="notification-row{% if not notification.is_read %} is-unread{% endif %}"
+                data-notification-index="{{ loop.index0 }}" data-request-status="{{ notification.request_status|lower }}">
+                {% set row_label = notification.title ~ (' for request ' ~ notification.request_id if notification.request_id else '') %}
+                <label class="notification-select">
+                    <input type="checkbox" form="delete-notifications" name="notification_ids" value="{{ notification.notification_id }}" aria-label="Select {{ row_label }}" id="select-notification-{{ notification.notification_id }}">
+                </label>
                 <span class="metric-icon tone-accent">{{ icon('bell') }}</span>
                 <div>
                     <h3>{% if notification.request_id %}<a data-request-notification href="{{ url_for('student_request_details', request_id=notification.request_id) }}">{{ notification.title }}</a>{% else %}{{ notification.title }}{% endif %}</h3>
                     <p>{{ notification.message }}</p><small>{{ date_label(notification.created_at, '%b %d, %Y · %I:%M %p') }}</small>
+                    {% if not notification.is_read %}<span class="status-pill status-unread">Unread</span>{% endif %}
                 </div>
-                {% if not notification.is_read %}<span class="status-pill status-unread">Unread</span>{% endif %}
+                <button class="button button-secondary icon-button notification-delete" type="submit" form="delete-notifications"
+                    name="notification_id" value="{{ notification.notification_id }}" id="delete-notification-{{ notification.notification_id }}"
+                    aria-label="Delete {{ row_label }} and its linked request" title="Delete notification and linked request">{{ icon('trash') }}</button>
             </article>
+        {% endfor %}
+        </div>
+        <div data-notification-no-matches hidden>{{ empty_state('No matching notifications', '', 'bell') }}</div>
         {% else %}
             {{ empty_state('No notifications', 'Updates about your requests will appear here.', 'bell') }}
-        {% endfor %}
+        {% endif %}
     </section>
 </div>

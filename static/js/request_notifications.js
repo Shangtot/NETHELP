@@ -9,6 +9,63 @@ const sendButton = replyForm.querySelector('button[type="submit"]');
 let openRequest;
 let opener;
 let notificationHtml;
+let deletingNotifications = false;
+
+function updateNotificationSelection() {
+    const deleteSelected = notificationPanel.querySelector('#delete-selected-notifications');
+    if (deleteSelected) {
+        deleteSelected.disabled = !notificationPanel.querySelector('[name="notification_ids"]:checked');
+    }
+}
+
+function applyNotificationFilters() {
+    const list = notificationPanel.querySelector('[data-notification-rows]');
+    if (!list) return;
+    const status = notificationPanel.querySelector('[data-notification-filter]').value;
+    const direction = notificationPanel.querySelector('[data-notification-order]').value === 'oldest' ? -1 : 1;
+    const rows = [...list.children];
+    const sortedRows = [...rows].sort((a, b) => direction * (a.dataset.notificationIndex - b.dataset.notificationIndex));
+    if (sortedRows.some((row, index) => row !== rows[index])) list.append(...sortedRows);
+
+    let visible = 0;
+    for (const row of rows) {
+        row.hidden = status !== 'all' && row.dataset.requestStatus !== status;
+        if (row.hidden) row.querySelector('[name="notification_ids"]').checked = false;
+        else visible += 1;
+    }
+    notificationPanel.querySelector('[data-notification-no-matches]').hidden = visible > 0;
+    updateNotificationSelection();
+}
+
+notificationPanel.addEventListener('change', event => {
+    if (event.target.matches('[data-notification-filter], [data-notification-order]')) applyNotificationFilters();
+    if (event.target.matches('[name="notification_ids"]')) updateNotificationSelection();
+});
+
+notificationPanel.addEventListener('submit', async event => {
+    if (event.target.id !== 'delete-notifications') return;
+    event.preventDefault();
+    if (deletingNotifications) return;
+
+    const data = new FormData(event.target, event.submitter);
+    const clearAll = data.get('scope') === 'all';
+    const target = clearAll ? 'all notifications' : data.has('notification_id') ? 'this notification' : 'the selected notifications';
+    if (!window.confirm(`Permanently delete ${target} and any linked requests? Their conversations will also be deleted.`)) return;
+    data.set('confirm_request_deletion', '1');
+    deletingNotifications = true;
+    try {
+        const response = await fetch(event.target.action, {
+            method: 'POST', body: data, headers: {Accept: 'application/json'}
+        });
+        if (!response.ok) throw new Error('Deletion failed');
+        showPortalToast('Notifications and linked requests deleted.');
+        window.dispatchEvent(new Event('request-updates'));
+    } catch {
+        showPortalToast('Could not delete the notifications and linked requests. Please try again.');
+    } finally {
+        deletingNotifications = false;
+    }
+});
 
 async function fetchFragment(url, options) {
     const response = await fetch(url, {cache: 'no-store', redirect: 'error', ...options});
@@ -129,12 +186,20 @@ async function refreshNotifications() {
     const next = template.content.firstElementChild;
     const focused = document.activeElement;
     const focusLink = focused?.closest('[data-request-notification]');
+    const selected = new Set([...current.querySelectorAll('[name="notification_ids"]:checked')].map(input => input.value));
+    for (const input of next.querySelectorAll('[name="notification_ids"]')) input.checked = selected.has(input.value);
+    for (const selector of ['[data-notification-filter]', '[data-notification-order]']) {
+        const oldControl = current.querySelector(selector);
+        const newControl = next.querySelector(selector);
+        if (oldControl && newControl) newControl.value = oldControl.value;
+    }
     const restoreFocus = notificationPanel.contains(focused) && (
         focusLink
             ? [...next.querySelectorAll('[data-request-notification]')].find(link => link.href === focusLink.href)
-            : next.querySelector('button')
+            : (focused.id && next.querySelector(`#${CSS.escape(focused.id)}`)) || next.querySelector('[data-notification-filter]')
     );
     current.replaceWith(next);
+    applyNotificationFilters();
     notificationHtml = html;
     if (notificationCount) {
         notificationCount.textContent = next.dataset.unread;

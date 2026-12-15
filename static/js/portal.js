@@ -76,6 +76,7 @@ document.querySelectorAll('[data-filter-list]').forEach(setupRequestFilters);
 
 let refreshingViews = false;
 let viewsNeedRefresh = false;
+let liveViewRetry;
 async function refreshLiveViews() {
     const liveViews = document.querySelectorAll('[data-live-view]');
     if (!liveViews.length) return;
@@ -83,9 +84,13 @@ async function refreshLiveViews() {
         viewsNeedRefresh = true;
         return;
     }
+    clearTimeout(liveViewRetry);
     refreshingViews = true;
     try {
-        const response = await fetch(window.location.pathname, {cache: 'no-store', redirect: 'error'});
+        const response = await fetch(window.location.pathname, {
+            cache: 'no-store', redirect: 'error', headers: {'X-NETHELP-Live': '1'}
+        });
+        if (response.status >= 500) throw new Error('Request update unavailable');
         if (!response.ok) return;
         const nextPage = new DOMParser().parseFromString(await response.text(), 'text/html');
         for (const view of liveViews) {
@@ -130,7 +135,7 @@ async function refreshLiveViews() {
             if (badge && nextBadge) badge.textContent = nextBadge.textContent;
         }
     } catch {
-        // A later update can refresh a temporarily unavailable view.
+        liveViewRetry = setTimeout(refreshLiveViews, 5000);
     } finally {
         refreshingViews = false;
         if (viewsNeedRefresh) {
