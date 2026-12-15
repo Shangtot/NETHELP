@@ -5,7 +5,7 @@ document.querySelectorAll('[data-password-toggle]').forEach(button => {
         const showPassword = input.type === 'password';
         input.type = showPassword ? 'text' : 'password';
         button.classList.toggle('password-shown', showPassword);
-        const label = showPassword ? 'Hide password' : 'Show password';
+        const label = `${showPassword ? 'Hide' : 'Show'} ${button.dataset.passwordLabel}`;
         button.setAttribute('aria-label', label);
         button.title = label;
     });

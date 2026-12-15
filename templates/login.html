@@ -2,83 +2,65 @@
 {% from 'portal_components.html' import icon %}
 {% from 'auth_fields.html' import password_toggle %}
 {% block title %}Login{% endblock %}
-{% block visual_copy %}
-    <span class="support-badge">{{ icon('shield') }} Your campus support desk</span>
-    <p class="auth-visual-heading">Technical help,<br> right when you need it.</p>
-    <p>Report IT concerns, follow every update, and connect with campus support in one place.</p>
-    <ul class="support-features">
-        {% for glyph, title, description in [
-            ('wrench', 'Simple requests', 'Submit an issue in minutes'),
-            ('message', 'Clear updates', 'Chat directly with support'),
-            ('clock', 'Track progress', 'Know what happens next')
-        ] %}
-            <li><span class="support-feature-icon">{{ icon(glyph) }}</span><strong>{{ title }}</strong><small>{{ description }}</small></li>
-        {% endfor %}
-    </ul>
-{% endblock %}
-{% block visual_footer %}<p class="auth-visual-footer">NETHELP · School Technical Assistance System</p>{% endblock %}
 {% block card %}
-<div class="login-card sign-in-card">
-        <div class="login-heading">
-            <span>WELCOME BACK</span>
-            <h1>Sign in to NETHELP</h1>
-            <p>Enter your school credentials to continue.</p>
+    <h1 class="auth-sr-only">Sign in to NETHELP</h1>
+
+    {% if success %}
+        <p class="notice success-message" role="status">{{ success }}</p>
+    {% endif %}
+
+    {% if error %}
+        <p class="notice error-message" role="alert">{{ error }}</p>
+    {% endif %}
+
+    {% set return_page = admin_page|default(request.args.get('admin_page')) %}
+    {% set return_ojt_view = ojt_view|default(request.args.get('ojt_view')) %}
+    <form action="{{ url_for('login', admin_page=return_page, ojt_view=return_ojt_view) }}" method="POST" autocomplete="on">
+        <label for="school_id">School ID <span aria-hidden="true">*</span></label>
+        <div class="input-wrap">
+            <span class="input-icon">{{ icon('school') }}</span>
+            <input
+                type="text"
+                id="school_id"
+                name="school_id"
+                inputmode="numeric"
+                pattern="[0-9]*"
+                maxlength="20"
+                placeholder="e.g. 7240381"
+                autocomplete="username"
+                required
+            >
         </div>
 
-        {% if success %}
-            <p class="notice success-message" role="status">{{ success }}</p>
-        {% endif %}
+        <label for="password">Password <span aria-hidden="true">*</span></label>
+        <div class="input-wrap password-wrap">
+            <span class="input-icon">{{ icon('lock') }}</span>
+            <input
+                type="password"
+                id="password"
+                name="password"
+                placeholder="Enter your password"
+                autocomplete="current-password"
+                required
+            >
+            {{ password_toggle('password') }}
+        </div>
 
-        {% if error %}
-            <p class="notice error-message" role="alert">{{ error }}</p>
-        {% endif %}
+        <div class="login-options">
+            <label class="remember-option">
+                <input type="checkbox" name="remember" value="1">
+                <span>Remember me</span>
+            </label>
+            <a href="{{ url_for('forgot_password') }}">Forgot password?</a>
+        </div>
 
-        <form action="{{ url_for('login') }}" method="POST" autocomplete="on">
-            <label for="school_id">School ID <span aria-hidden="true">*</span></label>
-            <div class="input-wrap">
-                <span class="input-icon">{{ icon('school') }}</span>
-                <input
-                    type="text"
-                    id="school_id"
-                    name="school_id"
-                    inputmode="numeric"
-                    pattern="[0-9]*"
-                    maxlength="20"
-                    placeholder="eg..7240381"
-                    autocomplete="username"
-                    required
-                >
-            </div>
+        <button class="login-submit" type="submit">Sign in</button>
+    </form>
 
-            <label for="password">Password <span aria-hidden="true">*</span></label>
-            <div class="input-wrap password-wrap">
-                <span class="input-icon">{{ icon('lock') }}</span>
-                <input
-                    type="password"
-                    id="password"
-                    name="password"
-                    placeholder="Enter your password"
-                    autocomplete="current-password"
-                    required
-                >
-                {{ password_toggle('password') }}
-            </div>
-
-            <div class="login-options">
-                <label class="remember-option">
-                    <input type="checkbox" name="remember" value="1">
-                    <span>Remember me</span>
-                </label>
-                <a href="{{ url_for('forgot_password') }}">Forgot password?</a>
-            </div>
-
-            <button class="login-submit" type="submit">Sign in {{ icon('chevron') }}</button>
-        </form>
-
-        <div class="login-divider"><span>New to NETHELP?</span></div>
-
-        <a class="create-account" href="{{ url_for('register') }}">Create an account</a>
-    </div>
+    <p class="auth-account-link">New to NETHELP? <a href="{{ url_for('register') }}">Create an account</a></p>
+{% endblock %}
+{% block panel_footer %}
+<p class="sign-in-footer">Report a problem · Chat with support · Track your request</p>
 {% endblock %}
 {% block scripts %}
 <script>

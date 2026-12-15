@@ -1,8 +1,22 @@
 {% from 'portal_components.html' import icon %}
 
 {% macro password_toggle(field_id) -%}
-<button type="button" class="password-toggle" data-password-toggle="{{ field_id }}" aria-controls="{{ field_id }}" aria-label="Show password" title="Show password" hidden>
+{% set field_label = 'confirm password' if field_id == 'confirm_password' else 'password' %}
+<button type="button" class="password-toggle" data-password-toggle="{{ field_id }}" data-password-label="{{ field_label }}"
+    aria-controls="{{ field_id }}" aria-label="Show {{ field_label }}" title="Show {{ field_label }}" hidden>
     <span class="eye-visible">{{ icon('eye') }}</span>
     <span class="eye-concealed">{{ icon('eye-off') }}</span>
 </button>
+{%- endmacro %}
+
+{% macro verification_code(single_field=false) -%}
+<div class="otp-field{% if single_field %} otp-single{% endif %}" data-otp-field>
+    <label for="otp">{{ '6-digit code' if single_field else 'Verification code' }}</label>
+    <div class="otp-entry">
+        <div class="otp-slots" aria-hidden="true">
+            {% for digit in range(6) %}<span></span>{% endfor %}
+        </div>
+        <input class="otp-code" id="otp" name="otp" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required>
+    </div>
+</div>
 {%- endmacro %}

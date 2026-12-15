@@ -19,6 +19,25 @@ app = Flask(__name__)
 # Protect user login sessions
 app.secret_key = os.getenv("SECRET_KEY") or secrets.token_hex(32)
 
+ADMIN_NAVIGATION_PAGES = {
+    "admin_dashboard",
+    "admin_pending_accounts",
+    "admin_approved_accounts",
+    "admin_rejected_accounts",
+}
+OJT_NAVIGATION_VIEWS = {"dashboard", "pending", "assigned", "history"}
+
+
+def portal_navigation_guard(required_role, role_label, **login_options):
+    if "user_id" not in session:
+        return redirect(url_for("login", **login_options))
+    if session.get("role") != required_role:
+        return render_template(
+            "login.html",
+            error=f"This browser is signed in with a different account role. Sign in with your {role_label} account to open this page.",
+            **login_options
+        ), 403
+
 
 # Home page
 @app.route("/")
@@ -102,9 +121,15 @@ def login():
 
             # Redirect based on account role
             if user["role"] == "admin":
+                admin_page = request.args.get("admin_page")
+                if admin_page in ADMIN_NAVIGATION_PAGES:
+                    return redirect(url_for(admin_page))
                 return redirect(url_for("admin_dashboard"))
 
             if user["role"] == "ojt":
+                ojt_view = request.args.get("ojt_view")
+                if ojt_view in OJT_NAVIGATION_VIEWS:
+                    return redirect(url_for("ojt_dashboard", _anchor=ojt_view))
                 return redirect(url_for("ojt_dashboard"))
 
             return redirect(url_for("dashboard"))
@@ -153,6 +178,14 @@ def register():
                 "register.html",
                 error="Please fill in all fields."
             )
+
+        if len(email) > 74 or not re.fullmatch(
+            r"[a-z0-9]+(?:\.[a-z0-9]+)*(?:\+[a-z0-9._+-]+)?@gmail\.com", email
+        ):
+            return render_template(
+                "register.html",
+                error="Enter a valid Gmail address ending in @gmail.com."
+            ), 400
 
         # Only students and instructors can register
         if requested_role not in ["student", "instructor"]:
@@ -531,6 +564,10 @@ def forgot_password():
         school_id = request.form.get("school_id", "").strip()
         email = request.form.get("email", "").strip().lower()
 
+        # A new attempt replaces any earlier password reset in this browser.
+        session.pop("reset_user_id", None)
+        session.pop("otp_verified_user_id", None)
+
         connection = None
         cursor = None
 
@@ -553,12 +590,10 @@ def forgot_password():
 
             user = cursor.fetchone()
 
-            # Show a general message if the account is not found
+            # Use the same screen for matched and unmatched account details.
             if not user:
-                return render_template(
-                    "forgot_password.html",
-                    success="If the account details are valid, a verification code will be sent."
-                )
+                session["reset_user_id"] = None
+                return redirect(url_for("verify_otp"))
 
             # Generate a six-digit OTP
             otp = f"{secrets.randbelow(1000000):06d}"
@@ -615,10 +650,7 @@ def forgot_password():
 @app.route("/verify-otp", methods=["GET", "POST"])
 def verify_otp():
 
-    # Check which account requested the password reset
-    reset_user_id = session.get("reset_user_id")
-
-    if not reset_user_id:
+    if "reset_user_id" not in session:
         return redirect(url_for("forgot_password"))
 
     if request.method == "POST":
@@ -630,6 +662,13 @@ def verify_otp():
             return render_template(
                 "verify_otp.html",
                 error="Please enter a valid six-digit code."
+            )
+
+        reset_user_id = session["reset_user_id"]
+        if reset_user_id is None:
+            return render_template(
+                "verify_otp.html",
+                error="Incorrect verification code. Please try again."
             )
 
         connection = None
@@ -835,6 +874,42 @@ def latest_request_notifications(notifications):
     return visible
 
 
+CANCELLATION_REASON_PREFIX = "Cancellation reason: "
+
+
+def cancellation_notification_message(request_id, reason=""):
+    message = f"Your request #{request_id} was cancelled by the assigned OJT."
+    return f"{message} {CANCELLATION_REASON_PREFIX}{reason}" if reason else message
+
+
+def add_saved_cancellation_reasons(cursor, user_id, notifications):
+    older_notifications = {
+        item["request_id"]: item for item in notifications
+        if item["title"] == "Request Update" and item["request_id"] is not None
+        and item["message"] == cancellation_notification_message(item["request_id"])
+    }
+    if not older_notifications:
+        return
+
+    ids = tuple(older_notifications)
+    placeholders = ", ".join(["%s"] * len(ids))
+    cursor.execute(
+        f"""
+        SELECT r.request_id, c.comment_text
+        FROM requests r
+        JOIN comments c ON c.request_id = r.request_id AND c.user_id = r.assigned_to
+        WHERE r.user_id = %s AND r.status = 'Cancelled'
+          AND r.request_id IN ({placeholders}) AND c.comment_text LIKE %s
+        ORDER BY c.comment_id DESC
+        """,
+        (user_id, *ids, f"{CANCELLATION_REASON_PREFIX}%")
+    )
+    for comment in cursor.fetchall():
+        reason = comment["comment_text"].removeprefix(CANCELLATION_REASON_PREFIX).strip()
+        if reason and (item := older_notifications.pop(comment["request_id"], None)) is not None:
+            item["message"] = cancellation_notification_message(comment["request_id"], reason)
+
+
 def save_request_notification(cursor, user_id, request_id, title, message):
     # Call after locking or updating the request in the same transaction.
     cursor.execute(
@@ -1013,6 +1088,7 @@ def dashboard():
         )
 
         notifications = latest_request_notifications(cursor.fetchall())
+        add_saved_cancellation_reasons(cursor, session["user_id"], notifications)
 
         unread_count = sum(1 for notification in notifications if not notification["is_read"])
 
@@ -1227,12 +1303,11 @@ def format_request_wait(seconds):
 # OJT dashboard - view and manage student requests
 @app.route("/ojt/dashboard")
 def ojt_dashboard():
-
-    if "user_id" not in session:
-        return redirect(url_for("login"))
-
-    if session.get("role") != "ojt":
-        return "Access denied. OJT only.", 403
+    ojt_view = request.args.get("view")
+    if ojt_view not in OJT_NAVIGATION_VIEWS:
+        ojt_view = "dashboard"
+    if (denied := portal_navigation_guard("ojt", "OJT", ojt_view=ojt_view)) is not None:
+        return denied
 
     connection = None
     cursor = None
@@ -1520,12 +1595,12 @@ def update_request_status(request_id, action):
         if cancel_reason:
             cursor.execute(
                 "INSERT INTO comments (request_id, user_id, comment_text) VALUES (%s, %s, %s)",
-                (request_id, session["user_id"], f"Cancellation reason: {cancel_reason}")
+                (request_id, session["user_id"], f"{CANCELLATION_REASON_PREFIX}{cancel_reason}")
             )
 
         save_request_notification(
             cursor, student_request["user_id"], request_id, "Request Update",
-            f"Your request #{request_id} was cancelled by the assigned OJT."
+            cancellation_notification_message(request_id, cancel_reason)
             if action == "cancel" else f"Your request #{request_id} is now {new_status}."
         )
 
@@ -1764,17 +1839,15 @@ def fetch_pending_registrations(cursor):
     return users
 
 
+def admin_navigation_guard():
+    return portal_navigation_guard("admin", "administrator", admin_page=request.endpoint)
+
+
 # Admin dashboard - view pending registrations
 @app.route("/admin/dashboard")
 def admin_dashboard():
-
-    # Make sure the user is logged in
-    if "user_id" not in session:
-        return redirect(url_for("login"))
-
-    # Only administrators can access this page
-    if session.get("role") != "admin":
-        return "Access denied. Administrator only.", 403
+    if (denied := admin_navigation_guard()) is not None:
+        return denied
 
     connection = None
     cursor = None
@@ -1835,12 +1908,8 @@ def count_pending_registrations(cursor):
 
 @app.route("/admin/pending")
 def admin_pending_accounts():
-
-    if "user_id" not in session:
-        return redirect(url_for("login"))
-
-    if session.get("role") != "admin":
-        return "Access denied. Administrator only.", 403
+    if (denied := admin_navigation_guard()) is not None:
+        return denied
 
     connection = None
     cursor = None
@@ -1874,12 +1943,8 @@ def admin_pending_accounts():
 
 @app.route("/admin/approved")
 def admin_approved_accounts():
-
-    if "user_id" not in session:
-        return redirect(url_for("login"))
-
-    if session.get("role") != "admin":
-        return "Access denied. Administrator only.", 403
+    if (denied := admin_navigation_guard()) is not None:
+        return denied
 
     connection = None
     cursor = None
@@ -1921,12 +1986,8 @@ def admin_approved_accounts():
 
 @app.route("/admin/rejected")
 def admin_rejected_accounts():
-
-    if "user_id" not in session:
-        return redirect(url_for("login"))
-
-    if session.get("role") != "admin":
-        return "Access denied. Administrator only.", 403
+    if (denied := admin_navigation_guard()) is not None:
+        return denied
 
     connection = None
     cursor = None
@@ -1967,7 +2028,7 @@ def admin_rejected_accounts():
 
 
 @app.route("/admin/approved/<int:user_id>/delete", methods=["GET", "POST"])
-def delete_approved_student(user_id):
+def delete_approved_requester(user_id):
     if "user_id" not in session:
         return redirect(url_for("login"))
     if session.get("role") != "admin":
@@ -1975,7 +2036,7 @@ def delete_approved_student(user_id):
 
     deleting = request.method == "POST"
     if deleting:
-        token = session.get("student_delete_token", "")
+        token = session.get("requester_delete_token", "")
         submitted_token = request.form.get("delete_token", "")
         if not token or not secrets.compare_digest(token.encode("ascii"), submitted_token.encode("utf-8")):
             return "Open the deletion confirmation again.", 400
@@ -1984,34 +2045,34 @@ def delete_approved_student(user_id):
         with get_db_connection() as connection, connection.cursor(dictionary=True) as cursor:
             cursor.execute(
                 """
-                SELECT user_id, full_name, school_id
+                SELECT user_id, full_name, school_id, role
                 FROM users
-                WHERE user_id = %s AND account_status = 'Approved' AND role = 'student'
+                WHERE user_id = %s AND account_status = 'Approved' AND role IN ('student', 'instructor')
                 """ + (" FOR UPDATE" if deleting else ""),
                 (user_id,)
             )
-            student = cursor.fetchone()
-            if not student:
-                return "Approved student account not found.", 404
+            account = cursor.fetchone()
+            if not account:
+                return "Approved student or instructor account not found.", 404
 
             if not deleting:
-                token = session.get("student_delete_token")
+                token = session.get("requester_delete_token")
                 if not token:
                     token = secrets.token_hex(32)
-                    session["student_delete_token"] = token
-                return render_template("admin_delete_student.html", student=student, delete_token=token)
+                    session["requester_delete_token"] = token
+                return render_template("admin_delete_requester.html", account=account, delete_token=token)
 
             # Request comments and account verification records use foreign-key cascades.
             cursor.execute("DELETE FROM comments WHERE user_id = %s", (user_id,))
             cursor.execute("DELETE FROM requests WHERE user_id = %s", (user_id,))
             cursor.execute("DELETE FROM users WHERE user_id = %s", (user_id,))
             connection.commit()
-            flash("Student account permanently deleted.")
+            flash(f"{account['role'].capitalize()} account permanently deleted.")
             return redirect(url_for("admin_approved_accounts"))
 
     except Exception as error:
-        print("Student account deletion error:", error)
-        return "Unable to delete this student account.", 500
+        print("Account deletion error:", error)
+        return "Unable to delete this account.", 500
 
 
 # Admin action - approve, reject, or reopen an account

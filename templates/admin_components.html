@@ -1,4 +1,4 @@
-{% from 'portal_components.html' import date_label, icon %}
+{% from 'portal_components.html' import date_label, icon, initials %}
 
 {% macro role_label(role) -%}
     {{ 'OJT' if role == 'ojt' else role|default('Unassigned', true)|capitalize }}
@@ -9,11 +9,10 @@
     <table class="portal-table registration-table" role="table">
         <thead role="rowgroup"><tr role="row">
             <th role="columnheader" scope="col">Account</th>
+            {% if preview %}<th role="columnheader" scope="col">Role</th>{% endif %}
             <th role="columnheader" scope="col">School ID</th>
             <th role="columnheader" scope="col">Waiting</th>
-            {% if preview %}
-                <th role="columnheader" scope="col">Requested role</th>
-            {% else %}
+            {% if not preview %}
                 <th class="registration-control" role="columnheader" scope="col">Approve as</th>
                 <th class="registration-control" role="columnheader" scope="col">Decision</th>
             {% endif %}
@@ -25,20 +24,27 @@
                 <tr role="row"{% if preview %} class="registration-preview-row"{% else %} id="{{ row_id }}" tabindex="-1"{% endif %}>
                     <td role="cell" data-label="Account">
                         {% if preview %}
-                            <a class="registration-account-link" href="{{ url_for('admin_pending_accounts', _anchor=row_id) }}">{{ user.full_name }}</a>
+                            <div class="registration-account">
+                                <span class="avatar" aria-hidden="true">{{ initials(user.full_name) }}</span>
+                                <div>
+                                    <a class="registration-account-link" href="{{ url_for('admin_pending_accounts', _anchor=row_id) }}">{{ user.full_name }}</a>
+                                    <small>{{ user.email }}</small>
+                                </div>
+                            </div>
                         {% else %}
                             <strong>{{ user.full_name }}</strong>
+                            <small>{{ user.email }}</small>
                         {% endif %}
-                        <small>{{ user.email }}</small>
                     </td>
+                    {% if preview %}
+                    <td role="cell" data-label="Role"><span class="registration-role-badge">{{ role_label(user.requested_role) }}</span></td>
+                    {% endif %}
                     <td role="cell" data-label="School ID">{{ user.school_id }}</td>
                     <td role="cell" data-label="Waiting"><div>
                         <strong>{{ user.wait_label|default('Unknown') }}</strong>
                         {% if user.created_at %}<small>Since {{ date_label(user.created_at, '%b %d') }}</small>{% endif %}
                     </div></td>
-                    {% if preview %}
-                    <td role="cell" data-label="Requested role">{{ role_label(user.requested_role) }}</td>
-                    {% else %}
+                    {% if not preview %}
                     <td class="registration-control" role="cell" data-label="Approve as"><div class="registration-role">
                         <div class="registration-role-select">
                             <select name="assigned_role" form="{{ form_id }}" aria-label="Approve {{ user.full_name }} as">
@@ -92,9 +98,9 @@
                     </td>
                 {% elif view == 'approved' %}
                     <td role="cell" data-label="Actions">
-                        {% if user.role == 'student' %}
-                            <a class="button button-secondary icon-button" href="{{ url_for('delete_approved_student', user_id=user.user_id) }}"
-                                aria-label="Delete {{ user.full_name }} permanently" title="Delete student account">{{ icon('trash') }}</a>
+                        {% if user.role in ['student', 'instructor'] %}
+                            <a class="button button-secondary icon-button" href="{{ url_for('delete_approved_requester', user_id=user.user_id) }}"
+                                aria-label="Delete {{ user.full_name }} permanently" title="Delete {{ user.role }} account">{{ icon('trash') }}</a>
                         {% endif %}
                     </td>
                 {% endif %}

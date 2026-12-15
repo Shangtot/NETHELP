@@ -10,22 +10,16 @@
 </head>
 <body class="login-page">
     <main class="login-shell">
-        <section class="login-visual" aria-label="NETHELP campus support">
-            <a class="login-brand" href="{{ url_for('login') }}">
-                <span class="brand-icon"><img class="nethelp-brand-image" src="{{ url_for('static', filename='img/nethelp-question-mark.svg') }}" alt=""></span>
-                <span><strong>NET<span>HELP</span></strong><small>Campus IT Assistance</small></span>
-            </a>
-            <div class="login-visual-copy">
-                {% block visual_copy %}
-                    <p class="auth-visual-heading">Campus IT support</p>
-                    <p>Submit technical requests, track progress, and message your assigned support team.</p>
-                {% endblock %}
+        <div class="login-card{% block card_modifier %}{% endblock %}">
+            {% block card_brand %}
+            <div class="auth-brand">
+                <strong class="auth-wordmark">NET<span>HELP</span></strong>
+                <p>Campus IT Assistance</p>
             </div>
-            {% block visual_footer %}{% endblock %}
-        </section>
-        <section class="login-panel">
+            {% endblock %}
             {% block card %}{% endblock %}
-        </section>
+        </div>
+        {% block panel_footer %}{% endblock %}
     </main>
     {% block scripts %}{% endblock %}
 </body>

@@ -1,0 +1,24 @@
+{% extends 'portal.html' %}
+{% set portal_role = 'admin' %}
+{% set active = 'approved' %}
+{% block title %}Delete {{ account.role }} account{% endblock %}
+
+{% block content %}
+<div class="portal-topbar"><h1>Delete {{ account.role }} account</h1></div>
+<section class="panel" aria-label="Confirm account deletion">
+    <div class="panel-heading">
+        <div>
+            <h2>{{ account.full_name }}</h2>
+            <p>School ID {{ account.school_id }}</p>
+            <p>This permanently deletes the account, its requests and conversations, comments posted by this account, and its notifications.</p>
+        </div>
+    </div>
+    <form class="request-form" method="post" action="{{ url_for('delete_approved_requester', user_id=account.user_id) }}">
+        <input type="hidden" name="delete_token" value="{{ delete_token }}">
+        <div class="form-actions">
+            <a class="button button-secondary" href="{{ url_for('admin_approved_accounts') }}">Cancel</a>
+            <button class="button" type="submit">Permanently delete</button>
+        </div>
+    </form>
+</section>
+{% endblock %}
