@@ -1021,15 +1021,21 @@ def dashboard():
             room = request.form.get("room", "").strip()
             description = request.form.get("description", "").strip()
 
+            validation_error = None
             if not all([assistance_type, building, floor, room, description]):
+                validation_error = "Please fill in all request fields."
+            elif not re.fullmatch(r"[0-9]{1,50}", room):
+                validation_error = "Enter the room number using digits only."
+
+            if validation_error:
                 return render_template(
                     "dashboard.html",
                     full_name=session.get("full_name", "User"),
                     role=session.get("role", ""),
                     notifications=[],
                     requests=[],
-                    error="Please fill in all request fields."
-                )
+                    error=validation_error
+                ), 400
 
             # Serialize submissions from the same requester so concurrent retries cannot create a duplicate.
             cursor.execute(
@@ -1097,9 +1103,11 @@ def dashboard():
         )
 
         notifications = latest_request_notifications(cursor.fetchall())
-        add_saved_cancellation_reasons(cursor, session["user_id"], notifications)
-
         unread_count = sum(1 for notification in notifications if not notification["is_read"])
+        if request.method == "GET" and request.args.get("view") == "notification-count":
+            return jsonify(unread=unread_count), 200, {"Cache-Control": "no-store"}
+
+        add_saved_cancellation_reasons(cursor, session["user_id"], notifications)
 
         notifications_only = request.method == "GET" and request.args.get("view") == "notifications"
         request_fields = "request_id, status" if notifications_only else (

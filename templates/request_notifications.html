@@ -1,7 +1,7 @@
 {% from 'portal_components.html' import icon, empty_state, date_label %}
 <div data-unread="{{ unread }}">
     <div class="portal-topbar ojt-queue-header notification-header">
-        <div>
+        <div class="notification-heading">
             <h1>Notifications</h1>
             <p>{% if unread %}{{ unread }} unread update{{ 's' if unread != 1 else '' }}{% else %}No unread updates{% endif %}</p>
         </div>
@@ -18,18 +18,23 @@
                 <option value="newest">Newest first</option>
                 <option value="oldest">Oldest first</option>
             </select>
-            <div class="notification-actions">
-                {% if unread %}
-                <form method="post" action="{{ url_for('mark_notifications_read') }}">
-                    <button class="button button-secondary icon-button" type="submit" aria-label="Mark all as read" title="Mark all as read" id="read-all-notifications">{{ icon('check') }}</button>
-                </form>
-                {% endif %}
-                <form id="delete-notifications" method="post" action="{{ url_for('delete_notifications') }}">
-                    <input type="hidden" name="delete_token" value="{{ session.get('notification_delete_token', '') }}">
-                    <button class="button button-secondary icon-button" type="submit" name="scope" value="selected" id="delete-selected-notifications" aria-label="Delete selected notifications and linked requests" title="Delete selected notifications and linked requests" disabled>{{ icon('trash') }}</button>
-                    <button class="button button-secondary icon-button" type="submit" name="scope" value="all" id="clear-all-notifications" aria-label="Clear all notifications and delete linked requests" title="Clear all notifications and delete linked requests">{{ icon('clear-all') }}</button>
-                </form>
-            </div>
+            {% if unread %}
+            <form class="notification-mark-read" method="post" action="{{ url_for('mark_notifications_read') }}">
+                <button class="button button-secondary icon-button" type="submit" aria-label="Mark all as read" title="Mark all as read" id="read-all-notifications">{{ icon('check') }}</button>
+            </form>
+            {% endif %}
+        </div>
+        <div class="notification-actions">
+            <label class="notification-select-all">
+                <input type="checkbox" id="select-all-notifications" data-notification-select-all>
+                <span class="notification-select-all-icon">{{ icon('check') }}</span>
+                Select all
+            </label>
+            <form id="delete-notifications" method="post" action="{{ url_for('delete_notifications') }}">
+                <input type="hidden" name="delete_token" value="{{ session.get('notification_delete_token', '') }}">
+                <button class="button button-secondary icon-button" type="submit" name="scope" value="selected" id="delete-selected-notifications" aria-label="Delete selected notifications and linked requests" title="Delete selected notifications and linked requests" disabled>{{ icon('trash') }}</button>
+                <button class="button button-secondary icon-button" type="submit" name="scope" value="all" id="clear-all-notifications" aria-label="Clear all notifications and delete linked requests" title="Clear all notifications and delete linked requests">{{ icon('clear-all') }}</button>
+            </form>
         </div>
         {% endif %}
     </div>

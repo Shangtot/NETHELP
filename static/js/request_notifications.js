@@ -1,5 +1,4 @@
 const notificationPanel = document.querySelector('[data-notifications-url]');
-const notificationCount = document.querySelector('[data-unread-badge]');
 const requestDialog = document.querySelector('[data-request-dialog]');
 const conversation = requestDialog.querySelector('[data-dialog-conversation]');
 const dialogStatus = requestDialog.querySelector('[data-dialog-status]');
@@ -11,10 +10,21 @@ let opener;
 let notificationHtml;
 let deletingNotifications = false;
 
+function visibleNotificationCheckboxes() {
+    return [...notificationPanel.querySelectorAll('.notification-row:not([hidden]) [name="notification_ids"]')];
+}
+
 function updateNotificationSelection() {
+    const boxes = visibleNotificationCheckboxes();
+    const selectedCount = boxes.filter(box => box.checked).length;
     const deleteSelected = notificationPanel.querySelector('#delete-selected-notifications');
-    if (deleteSelected) {
-        deleteSelected.disabled = !notificationPanel.querySelector('[name="notification_ids"]:checked');
+    if (deleteSelected) deleteSelected.disabled = selectedCount === 0;
+
+    const selectAll = notificationPanel.querySelector('[data-notification-select-all]');
+    if (selectAll) {
+        selectAll.disabled = boxes.length === 0;
+        selectAll.checked = selectedCount > 0 && selectedCount === boxes.length;
+        selectAll.indeterminate = selectedCount > 0 && selectedCount < boxes.length;
     }
 }
 
@@ -39,7 +49,10 @@ function applyNotificationFilters() {
 
 notificationPanel.addEventListener('change', event => {
     if (event.target.matches('[data-notification-filter], [data-notification-order]')) applyNotificationFilters();
-    if (event.target.matches('[name="notification_ids"]')) updateNotificationSelection();
+    if (event.target.matches('[data-notification-select-all]')) {
+        for (const box of visibleNotificationCheckboxes()) box.checked = event.target.checked;
+    }
+    if (event.target.matches('[name="notification_ids"], [data-notification-select-all]')) updateNotificationSelection();
 });
 
 notificationPanel.addEventListener('submit', async event => {
@@ -201,10 +214,7 @@ async function refreshNotifications() {
     current.replaceWith(next);
     applyNotificationFilters();
     notificationHtml = html;
-    if (notificationCount) {
-        notificationCount.textContent = next.dataset.unread;
-        notificationCount.hidden = Number(next.dataset.unread) === 0;
-    }
+    setRequestUnreadCount(next.dataset.unread);
     if (restoreFocus) restoreFocus.focus({preventScroll: true});
 }
 

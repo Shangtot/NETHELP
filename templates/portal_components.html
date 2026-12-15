@@ -65,9 +65,11 @@
     {{ (name.split()[:2]|map('first')|join|upper) or 'N' }}
 {%- endmacro %}
 
-{% macro nav_link(label, glyph, href, key, active, count=none, switchable=false) -%}
+{% macro nav_link(label, glyph, href, key, active, count=none, switchable=false, unread_badge=false) -%}
+{% set has_unread_badge = key == 'notifications' or unread_badge %}
 <a href="{{ href }}" {% if switchable %}data-view-link="{{ key }}"{% endif %}{% if key == active %} aria-current="page"{% endif %}>
-    {{ icon(glyph) }}<span>{{ label }}</span>{% if count is not none %}<b{% if key == 'notifications' %} data-unread-badge{% if not count %} hidden{% endif %}{% endif %}>{{ count }}</b>{% endif %}
+    <span class="nav-link-icon">{{ icon(glyph) }}{% if has_unread_badge and count is not none %}<b data-unread-badge{% if not count %} hidden{% endif %}>{{ count }}</b>{% endif %}</span>
+    <span class="nav-label">{{ label }}</span>{% if not has_unread_badge and count is not none %}<b>{{ count }}</b>{% endif %}
 </a>
 {%- endmacro %}
 

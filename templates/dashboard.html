@@ -6,6 +6,7 @@
 {% set pending = requests|selectattr('status', 'equalto', 'Pending')|list|length %}
 {% set in_progress = requests|selectattr('status', 'equalto', 'In Progress')|list|length %}
 {% set completed = requests|selectattr('status', 'equalto', 'Completed')|list|length %}
+{% set cancelled = requests|selectattr('status', 'equalto', 'Cancelled')|list|length %}
 {% set unread = unread_notifications|default(0) %}
 
 {% macro request_table(items, manage=false) %}
@@ -18,12 +19,16 @@
         <tbody role="rowgroup">
             {% for item in items %}
             {% set request_number = '#%04d'|format(item.request_id) %}
+            {% set room = item.room|default('', true)|trim %}
             <tr role="row" {% if manage %}data-filter-row data-status="{{ item.status }}" data-search="{{ request_number }} REQ-{{ item.request_id }} {{ item.description }} {{ item.assistance_type }} {{ item.building }} {{ item.floor }} {{ item.room }}"{% endif %}>
                 <td role="cell" data-label="Request">
                     <a class="request-title" href="{{ url_for('student_request_details', request_id=item.request_id) }}">REQ-{{ item.request_id }}</a>
                 </td>
                 <td role="cell" data-label="Type">{{ item.assistance_type }}</td>
-                <td role="cell" data-label="Location"><span>{{ item.building }}, {{ item.floor }}, {{ item.room }}</span></td>
+                <td role="cell" data-label="Location">
+                    <span>{{ item.building }}, {{ item.floor }}, {{ 'Room ' if room.isdigit() else '' }}{{ room }}</span>
+                    {% if not manage and item.created_at %}<span class="mobile-recent-date"> · {{ date_label(item.created_at, '%b %d') }}</span>{% endif %}
+                </td>
                 <td role="cell" data-label="Submitted">{{ date_label(item.created_at, '%b %d, %Y' if manage else '%b %d') }}</td>
                 <td role="cell" data-label="Status">{{ status_pill(item.status) }}</td>
                 {% if manage %}
@@ -52,7 +57,7 @@
     </div>
 </div>
 
-<div class="workspace-view" id="dashboard" data-view="dashboard" data-title="Dashboard" data-title-in-view data-live-view>
+<div class="workspace-view portal-overview requester-dashboard" id="dashboard" data-view="dashboard" data-title="Dashboard" data-title-in-view data-live-view>
     <section class="operations-banner workspace-banner">
         <div>
             <h1>Good day, {{ full_name }}.</h1>
@@ -75,7 +80,14 @@
         {{ metric('Completed', completed, 'check', 'green') }}
     </section>
 
-    <section class="panel recent-panel">
+    {% if requests %}
+        <p class="mobile-request-summary">
+            {% if cancelled %}{{ cancelled }} {{ 'request was' if cancelled == 1 else 'requests were' }} cancelled. {% endif %}
+            <a href="#my-requests">See all {{ requests|length }}</a>
+        </p>
+    {% endif %}
+
+    <section class="panel overview-panel recent-panel">
         <div class="panel-heading"><h2>Recent requests</h2><a class="text-link" href="#my-requests">View all {{ icon('arrow') }}</a></div>
         {% if requests %}{{ request_table(requests[:4]) }}
         {% else %}{{ empty_state('No recent requests', 'Your submitted requests will appear here.') }}
@@ -130,7 +142,10 @@
                         {% endfor %}
                     </select>
                 </label>
-                <label>Room<input name="room" placeholder="e.g. Room 6" value="{{ request.form.get('room', '') }}" required></label>
+                <label>Room number
+                    <input type="text" name="room" inputmode="numeric" pattern="[0-9]+" maxlength="50" placeholder="e.g. 6"
+                        title="Enter the room number using digits only" value="{{ request.form.get('room', '') }}" required>
+                </label>
             </div>
         </fieldset>
         <div>
@@ -187,4 +202,14 @@
     </form>
 </dialog>
 <script src="{{ url_for('static', filename='js/request_notifications.js') }}" defer></script>
+{% endblock %}
+
+{% block request_toasts %}
+    {% if not request.headers.get('X-NETHELP-Live') %}
+        {% for toast in get_flashed_messages(category_filter=['request-toast']) %}
+            <a class="request-alert" href="{{ url_for('student_request_details', request_id=toast.request_id) }}">
+                <strong>{{ toast.title }}</strong><span>{{ toast.description }}</span>
+            </a>
+        {% endfor %}
+    {% endif %}
 {% endblock %}

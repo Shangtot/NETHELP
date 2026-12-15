@@ -74,6 +74,18 @@ function setupRequestFilters(list) {
 
 document.querySelectorAll('[data-filter-list]').forEach(setupRequestFilters);
 
+const mobileAccountMenu = document.querySelector('.mobile-account-menu');
+if (mobileAccountMenu) {
+    document.addEventListener('click', event => {
+        if (mobileAccountMenu.open && !mobileAccountMenu.contains(event.target)) mobileAccountMenu.open = false;
+    });
+    mobileAccountMenu.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || !mobileAccountMenu.open) return;
+        mobileAccountMenu.open = false;
+        mobileAccountMenu.querySelector('summary').focus();
+    });
+}
+
 let refreshingViews = false;
 let viewsNeedRefresh = false;
 let liveViewRetry;
@@ -130,9 +142,10 @@ async function refreshLiveViews() {
         positionCancelDropdown();
         for (const key of ['pending', 'assigned']) {
             const selector = `[data-view-link="${key}"] b`;
-            const badge = document.querySelector(selector);
             const nextBadge = nextPage.querySelector(selector);
-            if (badge && nextBadge) badge.textContent = nextBadge.textContent;
+            if (nextBadge) {
+                for (const badge of document.querySelectorAll(selector)) badge.textContent = nextBadge.textContent;
+            }
         }
     } catch {
         liveViewRetry = setTimeout(refreshLiveViews, 5000);
@@ -205,6 +218,7 @@ const requestForm = document.querySelector('[data-request-form]');
 if (requestForm) {
     const building = requestForm.elements.building;
     const floor = requestForm.elements.floor;
+    const room = requestForm.elements.room;
     const description = requestForm.elements.description;
     const count = requestForm.querySelector('[data-character-count]');
 
@@ -219,6 +233,13 @@ if (requestForm) {
     }
 
     building.addEventListener('change', updateFloors);
+    room.addEventListener('input', () => {
+        const digits = room.value.replace(/[^0-9]/g, '');
+        if (digits === room.value) return;
+        const caret = room.value.slice(0, room.selectionEnd).replace(/[^0-9]/g, '').length;
+        room.value = digits;
+        room.setSelectionRange(caret, caret);
+    });
     description.addEventListener('input', updateCount);
     updateFloors();
     updateCount();

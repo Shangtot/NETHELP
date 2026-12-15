@@ -1,4 +1,33 @@
 {% from 'portal_components.html' import icon, initials, nav_link %}
+{% macro ojt_view_url(key) -%}
+    {{ url_for('ojt_dashboard', view=none if switchable else key, _anchor=key) }}
+{%- endmacro %}
+{% set home = url_for('admin_dashboard') if portal_role == 'admin' else url_for('ojt_dashboard') if portal_role == 'ojt' else url_for('dashboard') %}
+{% if portal_role == 'requester' %}
+    {% set navigation = [
+        ('Dashboard', 'Home', 'dashboard', home ~ '#dashboard', 'dashboard', none),
+        ('Submit Request', 'Submit', 'submit', home ~ '#submit-request', 'submit-request', none),
+        ('My Requests', 'Requests', 'list', home ~ '#my-requests', 'my-requests', none),
+        ('Notifications', 'Notifications', 'bell', home ~ '#notifications', 'notifications', unread_notifications|default(0))
+    ] %}
+    {% set mobile_navigation = [navigation[0], navigation[2], navigation[1], navigation[3]] %}
+{% elif portal_role == 'ojt' %}
+    {% set navigation = [
+        ('Dashboard', 'Home', 'dashboard', ojt_view_url('dashboard'), 'dashboard', none),
+        ('Pending Requests', 'Pending', 'clock', ojt_view_url('pending'), 'pending', waiting_count|default(none)),
+        ('My Assigned', 'Assigned', 'list', ojt_view_url('assigned'), 'assigned', assigned_count|default(none)),
+        ('Request History', 'History', 'history', ojt_view_url('history'), 'history', none)
+    ] %}
+    {% set mobile_navigation = navigation %}
+{% else %}
+    {% set navigation = [
+        ('Dashboard', 'Home', 'dashboard', home, 'dashboard', none),
+        ('Pending Registrations', 'Pending', 'clock', url_for('admin_pending_accounts'), 'pending', pending_count|default(none)),
+        ('Approved Accounts', 'Approved', 'check', url_for('admin_approved_accounts'), 'approved', none),
+        ('Rejected Accounts', 'Rejected', 'close', url_for('admin_rejected_accounts'), 'rejected', none)
+    ] %}
+    {% set mobile_navigation = navigation %}
+{% endif %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -16,37 +45,40 @@
 <body class="portal portal-{{ portal_role }}">
     <a class="skip-link" href="#portal-main">Skip to content</a>
     <aside class="portal-sidebar">
-        {% set home = url_for('admin_dashboard') if portal_role == 'admin' else url_for('ojt_dashboard') if portal_role == 'ojt' else url_for('dashboard') %}
+        {% set account_name = full_name|default(session.get('full_name') or 'NETHELP', true) %}
+        {% set account_role = {'student': 'Student', 'instructor': 'Instructor', 'ojt': 'OJT Support', 'admin': 'Administrator'}.get(session.get('role') if portal_role == 'requester' else portal_role) %}
         <a class="portal-brand" href="{{ home }}">
             <span class="brand-mark"><img class="nethelp-brand-image" src="{{ url_for('static', filename='img/nethelp-icon.svg') }}" alt=""></span>
             <span><strong>NETHELP</strong><small>{{ {'requester': 'Request Portal', 'ojt': 'Support Workspace', 'admin': 'Administration'}[portal_role] }}</small></span>
         </a>
+        <div class="mobile-header-actions">
+            <div class="mobile-header-shortcut">
+                {% if portal_role == 'requester' %}
+                {{ nav_link('Notifications', 'bell', home ~ '#notifications', 'notifications', active, unread_notifications|default(0), switchable) }}
+                {% elif portal_role == 'ojt' %}
+                {{ nav_link('Request history and alerts', 'bell', ojt_view_url('history'), 'history', active, 0, switchable, unread_badge=true) }}
+                {% else %}
+                {{ nav_link('Pending registrations', 'clock', url_for('admin_pending_accounts'), 'pending', active, pending_count|default(none) or none) }}
+                {% endif %}
+            </div>
+            <details class="mobile-account-menu">
+                <summary class="avatar" aria-label="Account menu for {{ account_name }}"><span aria-hidden="true">{{ initials(account_name) }}</span></summary>
+                <div class="mobile-account-panel">
+                    <strong>{{ account_name }}</strong>
+                    {% if account_role %}<small>{{ account_role }}</small>{% endif %}
+                    <a class="logout-link" href="{{ url_for('logout') }}">{{ icon('logout') }} Log out</a>
+                    {% if portal_role in ['requester', 'ojt'] %}
+                        <button type="button" class="logout-link desktop-alerts-button" data-desktop-alerts hidden>{{ icon('bell') }} <span>Enable desktop alerts</span></button>
+                    {% endif %}
+                </div>
+            </details>
+        </div>
         <p class="sidebar-label">Menu</p>
         <nav class="portal-nav" aria-label="Main navigation">
-            {% if portal_role == 'requester' %}
-                {{ nav_link('Dashboard', 'dashboard', home ~ '#dashboard', 'dashboard', active, switchable=switchable) }}
-                {{ nav_link('Submit Request', 'submit', home ~ '#submit-request', 'submit-request', active, switchable=switchable) }}
-                {{ nav_link('My Requests', 'list', home ~ '#my-requests', 'my-requests', active, switchable=switchable) }}
-                {{ nav_link('Notifications', 'bell', home ~ '#notifications', 'notifications', active, unread_notifications|default(none), switchable) }}
-            {% elif portal_role == 'ojt' %}
-                {% for label, glyph, key, count in [
-                    ('Dashboard', 'dashboard', 'dashboard', none),
-                    ('Pending Requests', 'clock', 'pending', waiting_count|default(none)),
-                    ('My Assigned', 'list', 'assigned', assigned_count|default(none)),
-                    ('Request History', 'history', 'history', none)
-                ] %}
-                    {% set href = home ~ '#' ~ key if switchable else url_for('ojt_dashboard', view=key, _anchor=key) %}
-                    {{ nav_link(label, glyph, href, key, active, count, switchable) }}
-                {% endfor %}
-            {% else %}
-                {{ nav_link('Dashboard', 'dashboard', home, 'dashboard', active) }}
-                {{ nav_link('Pending Registrations', 'clock', url_for('admin_pending_accounts'), 'pending', active, pending_count|default(none)) }}
-                {{ nav_link('Approved Accounts', 'check', url_for('admin_approved_accounts'), 'approved', active) }}
-                {{ nav_link('Rejected Accounts', 'close', url_for('admin_rejected_accounts'), 'rejected', active) }}
-            {% endif %}
+            {% for label, mobile_label, glyph, href, key, count in navigation %}
+                {{ nav_link(label, glyph, href, key, active, count, switchable) }}
+            {% endfor %}
         </nav>
-        {% set account_name = full_name|default(session.get('full_name') or 'NETHELP', true) %}
-        {% set account_role = {'student': 'Student', 'instructor': 'Instructor', 'ojt': 'OJT Support', 'admin': 'Administrator'}.get(session.get('role') if portal_role == 'requester' else portal_role) %}
         <div class="sidebar-account">
             <div class="account-profile">
                 <span class="avatar" aria-hidden="true">{{ initials(account_name) }}</span>
@@ -61,15 +93,17 @@
     <main id="portal-main" class="portal-main" tabindex="-1" {% if switchable %}data-default-view="{{ active }}"{% endif %}>
         {% block content %}{% endblock %}
     </main>
+    <nav class="mobile-portal-nav" aria-label="Main navigation">
+        {% for label, mobile_label, glyph, href, key, count in mobile_navigation %}
+            {% set history_badge = portal_role == 'ojt' and key == 'history' %}
+            {{ nav_link(mobile_label, 'plus' if key == 'submit-request' else glyph, href, key, active, 0 if history_badge else count, switchable, unread_badge=history_badge) }}
+        {% endfor %}
+    </nav>
     {% if portal_role in ['requester', 'ojt'] %}
-        <div class="request-alerts" data-request-alerts="{{ url_for('request_alerts') }}" data-role="{{ portal_role }}" aria-live="polite" aria-atomic="false">
-            {% if portal_role == 'requester' and not request.headers.get('X-NETHELP-Live') %}
-                {% for toast in get_flashed_messages(category_filter=['request-toast']) %}
-                    <a class="request-alert" href="{{ url_for('student_request_details', request_id=toast.request_id) }}">
-                        <strong>{{ toast.title }}</strong><span>{{ toast.description }}</span>
-                    </a>
-                {% endfor %}
-            {% endif %}
+        <div class="request-alerts" data-request-alerts="{{ url_for('request_alerts') }}" data-role="{{ portal_role }}"
+            {% if portal_role == 'requester' and not switchable %}data-unread-count-url="{{ url_for('dashboard', view='notification-count') }}"{% endif %}
+            aria-live="polite" aria-atomic="false">
+            {% block request_toasts %}{% endblock %}
         </div>
     {% endif %}
 </body>

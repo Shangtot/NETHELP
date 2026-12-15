@@ -1,5 +1,5 @@
 const alertTray = document.querySelector('[data-request-alerts]');
-const desktopButton = document.querySelector('[data-desktop-alerts]');
+const desktopButtons = document.querySelectorAll('[data-desktop-alerts]');
 const canNotify = window.isSecureContext && 'Notification' in window;
 const isSupport = alertTray.dataset.role === 'ojt';
 const historyAlerts = document.querySelector('[data-history-alerts]');
@@ -7,6 +7,27 @@ let previousRequests;
 let checkingRequests = false;
 let markedConversation;
 let markingConversation = false;
+let checkingUnreadCount = false;
+
+function setRequestUnreadCount(count) {
+    for (const badge of document.querySelectorAll('[data-unread-badge]')) {
+        badge.textContent = count;
+        badge.hidden = Number(count) === 0;
+    }
+}
+
+async function refreshUnreadCount() {
+    if (checkingUnreadCount) return;
+    checkingUnreadCount = true;
+    try {
+        const response = await fetch(alertTray.dataset.unreadCountUrl, {cache: 'no-store', redirect: 'error'});
+        if (response.ok) setRequestUnreadCount((await response.json()).unread);
+    } catch {
+        // Keep the current badge until the next successful check.
+    } finally {
+        checkingUnreadCount = false;
+    }
+}
 
 if (historyAlerts) {
     const summary = historyAlerts.querySelector('summary');
@@ -22,15 +43,18 @@ if (historyAlerts) {
 }
 
 if (canNotify && Notification.permission === 'default') {
-    desktopButton.hidden = false;
-    desktopButton.addEventListener('click', async () => {
+    const requestDesktopAlerts = async () => {
         try {
             await Notification.requestPermission();
         } catch {
             // The browser may restrict permission prompts on this device.
         }
-        desktopButton.hidden = Notification.permission !== 'default';
-    });
+        for (const button of desktopButtons) button.hidden = Notification.permission !== 'default';
+    };
+    for (const button of desktopButtons) {
+        button.hidden = false;
+        button.addEventListener('click', requestDesktopAlerts);
+    }
 }
 
 function createAlertLink(item, title, url = item.url) {
@@ -68,6 +92,8 @@ function addHistoryAlert(item, title, url, messageId, unread = true) {
 }
 
 function syncHistoryAlerts(requests) {
+    if (!isSupport) return;
+    setRequestUnreadCount(requests.filter(item => item.unread_requester_message).length);
     if (!historyAlerts) return;
     const list = historyAlerts.querySelector('[data-history-alert-list]');
     const messages = requests.filter(item => item.requester_message_read != null)
@@ -194,6 +220,13 @@ async function checkRequests() {
     } finally {
         checkingRequests = false;
     }
+}
+
+if (alertTray.dataset.unreadCountUrl) {
+    refreshUnreadCount();
+    window.addEventListener('request-updates', refreshUnreadCount);
+    window.addEventListener('focus', refreshUnreadCount);
+    window.setInterval(refreshUnreadCount, 10000);
 }
 
 checkRequests();

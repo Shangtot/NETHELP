@@ -6,7 +6,7 @@
 {% set switchable = false %}
 {% block title %}Administrator dashboard{% endblock %}
 {% block content %}
-<div class="workspace-view admin-overview">
+<div class="workspace-view portal-overview admin-overview">
     <section class="operations-banner workspace-banner admin-overview-banner">
         <div>
             {% if dashboard_date %}<time class="admin-date-badge" datetime="{{ dashboard_date.isoformat() }}">{{ dashboard_date.strftime('%A, %B') }} {{ dashboard_date.day }}</time>{% endif %}
@@ -25,7 +25,7 @@
         {{ metric('Rejected accounts', rejected_count, 'rejected', 'danger') }}
         {{ metric('OJT accounts', ojt_count, 'briefcase', 'blue') }}
     </section>
-    <section class="panel">
+    <section class="panel overview-panel admin-registration-preview">
         <div class="panel-heading">
             <div>
                 <h2>Pending registrations</h2>

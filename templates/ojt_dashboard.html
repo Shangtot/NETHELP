@@ -26,7 +26,7 @@
 {% endmacro %}
 
 {% block content %}
-<div class="workspace-view" id="dashboard" data-view="dashboard" data-title="Dashboard" data-live-view>
+<div class="workspace-view portal-overview" id="dashboard" data-view="dashboard" data-title="Dashboard" data-live-view>
     <section class="operations-banner workspace-banner">
         <div>
             <h1>Good day, {{ full_name.split()|first|default('there') }}.</h1>
@@ -47,11 +47,11 @@
         {{ metric('Completed', completed_count, 'check', 'green') }}
     </section>
     <div class="ojt-overview-grid">
-        <section class="panel">
+        <section class="panel overview-panel">
             <div class="panel-heading"><h2>Waiting for support</h2></div>
             {{ preview_rows(pending_requests[:3], pending=true) }}
         </section>
-        <section class="panel">
+        <section class="panel overview-panel">
             <div class="panel-heading"><h2>My active work</h2><a class="text-link" href="#assigned">Open list</a></div>
             {{ preview_rows(assigned_requests[:3]) }}
         </section>
